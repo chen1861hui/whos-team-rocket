@@ -432,7 +432,7 @@ export function createBattlefield() {
 
   function poseTrainer(slot, name, progress, time, {direction, lookYaw=0}={}) {
     const animation = slot?.animation;
-    const clipName = name==='throw' ? 'command' : name==='victory' ? 'idle' : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
+    const clipName = name==='throw' ? 'command' : name==='victory' || name==='defeat' ? 'idle' : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
     const clip = animation?.clips.get(clipName);
     if (!clip) return;
     const animate = !config.reducedMotion;
@@ -467,7 +467,7 @@ export function createBattlefield() {
     }
     const sample = name==='idle' || name==='victory' ? (animate ? (phase*.84/clip.duration)%1 : .14)
       : name==='throw' ? THREE.MathUtils.smoothstep(progress,.22,.89)
-      : name==='ready' ? .22+breath*.018 : name==='defeat' ? Math.min(.84,progress) : progress;
+      : name==='ready' ? .22+breath*.018 : name==='defeat' ? 0 : progress;
     animation.action.time = sample*clip.duration;
     animation.mixer.update(0);
     joints.forEach((joint,index)=>{ if (joint) jointBase[index].copy(joint.quaternion); });
@@ -573,16 +573,21 @@ export function createBattlefield() {
       tilt(3,1,turn*.22);
       tilt(4,0,-turn*.11);
     } else if (name==='defeat') {
-      const drop = ease(.13,.82);
-      slot.position.x += side*.033*drop;
-      slot.position.y -= drop*.079;
-      tilt(8,0,-.08*drop);
-      tilt(3,0,-.19*drop);
-      tilt(4,0,-.14*drop);
-      aimTrainerLimb(arm,forearm,.26,-1,-.15,drop*.91);
-      aimTrainerLimb(forearm,hand,-.36,-.64,-.46,drop*.91);
-      aimTrainerLimb(leftArm,leftForearm,-.26,-1,-.15,drop*.91);
-      aimTrainerLimb(leftForearm,leftHand,.36,-.64,-.46,drop*.91);
+      // Keep the torso over the feet as the shoulders and hands relax.
+      const settle = ease(.18,.77);
+      const rightDrop = ease(.12,.53), leftDrop = ease(.22,.67);
+      const lowerHead = ease(.34,.84);
+      slot.position.x += side*.042*settle;
+      slot.position.y -= .042*settle;
+      slot.position.z += .024*settle;
+      tilt(8,2,side*.038*settle);
+      tilt(3,2,-side*.065*settle);
+      tilt(4,0,-.26*lowerHead);
+      tilt(4,1,-side*.085*lowerHead);
+      aimTrainerLimb(arm,forearm,.16,-1,-.03,rightDrop*.88);
+      aimTrainerLimb(forearm,hand,-.12,-1,.07,rightDrop*.9);
+      aimTrainerLimb(leftArm,leftForearm,-.19,-1,.06,leftDrop*.88);
+      aimTrainerLimb(leftForearm,leftHand,.08,-1,.03,leftDrop*.9);
     } else if (name==='victory') {
       const salute = ease(.12,.66);
       const windup = ease(0,.22)*(1-ease(.28,.58));
