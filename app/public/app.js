@@ -2264,12 +2264,7 @@ function setView(next, force = false) {
     const previousCues = new Set((view.visualEvents || []).map(event=>event.id));
     const cues = (next.visualEvents || []).filter(event=>!previousCues.has(event.id));
     const identityCue = cues.findLast(cue=>cue.kind==='identity-reveal');
-    if (finishedBattle) {
-      const winners = next.result?.winnerIds;
-      const lost = !next.self.spectator && winners?.length && !winners.includes(next.selfId);
-      const lossDelay = lost ? (cues.some(cue=>cue.kind==='knockout') ? 2600 : 1750) : 0;
-      victoryRevealDelay = Math.max(identityCue ? 3200 : 0,lossDelay);
-    }
+    if (finishedBattle) victoryRevealDelay = identityCue ? 3200 : 0;
     if (richGraphics && $('.world-host')?.dataset.mode==='3d') arenaCues.push(...cues);
     else {
       if (richGraphics) arenaCues.push(...cues.filter(cue=>cue.kind==='identity-reveal'));

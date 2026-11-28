@@ -31,7 +31,6 @@ const palettes = {
 };
 
 const trainerRevealColors = {leader:0x89e5ff,gym:0x93f1bf,rocket:0xff745c,challenger:0xffd58a,jenny:0x79baff,joy:0xffaad8};
-const trainerDefeatDuration = 1660;
 const lakeRockTop = .26;
 const pokemonModelVersions = {16:28,17:28,18:28,88:31,92:19,94:25,122:18,143:18,146:23,'351-sun':27,'351-rain':26,172:29,212:29,238:29,239:29,242:29,440:29,446:29,464:29,466:29,158:30,159:30,160:30,173:30,176:30,179:30,180:30,181:30,202:30,233:30,252:30,253:30,254:30,290:30,291:30,292:30,359:30,360:30,462:30,468:30,474:30,570:30,571:30};
 function shorelineLeaves() {
@@ -329,8 +328,6 @@ export function createBattlefield() {
   function installTrainer(slot,profile,asset) {
     slot.animation?.mixer.stopAllAction();
     slot.model?.removeFromParent();
-    slot.position.copy(slot.restPosition);
-    slot.rotation.set(0,slot.restYaw,0);
     const model = clone(asset.mount);
     slot.model = model;
     slot.modelProfile = profile;
@@ -363,15 +360,7 @@ export function createBattlefield() {
       jointBase:joints.map(()=>new THREE.Quaternion()),hasOverlay:false,
       previousJoints:joints.map(()=>new THREE.Quaternion()),
       previousPosition:new THREE.Vector3(),previousRotation:new THREE.Quaternion()};
-    const hand = joints[2], index = model.getObjectByName('RFingerB1'), little = model.getObjectByName('RFingerE1');
-    slot.ballHand = hand;
-    if (hand && index && little) {
-      const palm = index.getWorldPosition(new THREE.Vector3()).lerp(little.getWorldPosition(new THREE.Vector3()),.5);
-      const grip = new THREE.Object3D();
-      grip.position.copy(hand.worldToLocal(palm).multiplyScalar(.68));
-      hand.add(grip);
-      slot.ballHand = grip;
-    }
+    slot.ballHand = joints[2];
   }
 
   // The trainer assets face +Z. Pose directions use +X on the trainer's right and -Z forward.
@@ -392,44 +381,30 @@ export function createBattlefield() {
     joint.quaternion.premultiply(limbTurn);
   }
 
-  const limbStart = new THREE.Vector3(), limbHinge = new THREE.Vector3(), limbEnd = new THREE.Vector3();
-  const limbAxis = new THREE.Vector3(), limbBend = new THREE.Vector3(), jointAim = new THREE.Vector3();
-  function solveTrainerLimb(upper, hinge, end, target, pole, weight, relative=false) {
-    if (!upper || !hinge || !end || weight<=0) return;
-    upper.getWorldPosition(limbStart);
-    hinge.getWorldPosition(limbHinge);
-    end.getWorldPosition(limbEnd);
-    const upperLength = limbStart.distanceTo(limbHinge), lowerLength = limbHinge.distanceTo(limbEnd);
-    limbAxis.copy(target);
-    if (relative) limbAxis.multiplyScalar(upperLength+lowerLength);
-    else limbAxis.sub(limbStart);
-    const distance = limbAxis.length();
-    if (distance<.001 || upperLength<.001 || lowerLength<.001) return;
-    limbAxis.divideScalar(distance);
-    const reach = THREE.MathUtils.clamp(distance,Math.abs(upperLength-lowerLength)+.0001,upperLength+lowerLength-.0001);
-    const along = (upperLength**2-lowerLength**2+reach**2)/(2*reach);
-    limbBend.copy(pole).addScaledVector(limbAxis,-pole.dot(limbAxis));
-    if (limbBend.lengthSq()<.0001) limbBend.crossVectors(limbAxis,Math.abs(limbAxis.y)>.8 ? horizontalAxis : scene.up);
-    jointAim.copy(limbAxis).multiplyScalar(along)
-      .addScaledVector(limbBend.normalize(),Math.sqrt(Math.max(0,upperLength**2-along**2)));
-    aimTrainerJoint(upper,hinge,jointAim,weight);
-    hinge.getWorldPosition(limbHinge);
-    aimTrainerJoint(hinge,end,jointAim.copy(limbStart).addScaledVector(limbAxis,reach).sub(limbHinge),weight);
-  }
-  const handGoal = new THREE.Vector3(), elbowPole = new THREE.Vector3();
-  function reachTrainerHand(arm, elbow, hand, x, y, z, side, weight) {
-    // Stop short of full extension so the elbow bends even at the end of a reach.
-    handGoal.set(x,y,z).clampLength(0,.92).applyQuaternion(poseFacing);
-    elbowPole.set(side*.78,-.82,.51).applyQuaternion(poseFacing);
-    solveTrainerLimb(arm,elbow,hand,handGoal,elbowPole,weight,true);
-  }
-  const footGoal = new THREE.Vector3(), kneePole = new THREE.Vector3(), stationRotation = new THREE.Quaternion();
+  const hipPoint = new THREE.Vector3(), kneePoint = new THREE.Vector3(), footPoint = new THREE.Vector3();
+  const footGoal = new THREE.Vector3(), legAxis = new THREE.Vector3(), kneeBend = new THREE.Vector3();
+  const legAim = new THREE.Vector3(), stationRotation = new THREE.Quaternion();
   function plantTrainerFeet(slot, feet) {
     slot.parent.getWorldQuaternion(stationRotation);
-    kneePole.set(0,0,-1).applyQuaternion(poseFacing);
     for (const {thigh,knee,foot,position,rotation} of feet) {
+      thigh.getWorldPosition(hipPoint);
+      knee.getWorldPosition(kneePoint);
+      foot.getWorldPosition(footPoint);
       slot.parent.localToWorld(footGoal.copy(position));
-      solveTrainerLimb(thigh,knee,foot,footGoal,kneePole,1);
+      const upperLength = hipPoint.distanceTo(kneePoint), lowerLength = kneePoint.distanceTo(footPoint);
+      legAxis.subVectors(footGoal,hipPoint);
+      const distance = legAxis.length();
+      if (distance<.001 || upperLength<.001 || lowerLength<.001) continue;
+      legAxis.divideScalar(distance);
+      const reach = THREE.MathUtils.clamp(distance,Math.abs(upperLength-lowerLength)+.0001,upperLength+lowerLength-.0001);
+      const along = (upperLength**2-lowerLength**2+reach**2)/(2*reach);
+      // Point the knee toward the toes while the ankle stays fixed to the stand.
+      kneeBend.set(0,0,-1).applyQuaternion(poseFacing);
+      kneeBend.addScaledVector(legAxis,-kneeBend.dot(legAxis)).normalize();
+      legAim.copy(legAxis).multiplyScalar(along).addScaledVector(kneeBend,Math.sqrt(Math.max(0,upperLength**2-along**2)));
+      aimTrainerJoint(thigh,knee,legAim,1);
+      knee.getWorldPosition(kneePoint);
+      aimTrainerJoint(knee,foot,legAim.copy(footGoal).sub(kneePoint),1);
       foot.parent.getWorldQuaternion(parentInverse).invert();
       foot.quaternion.copy(parentInverse.multiply(stationRotation).multiply(rotation));
     }
@@ -446,6 +421,7 @@ export function createBattlefield() {
       const {profile,asset} = slot.pendingTrainer;
       installTrainer(slot,profile,asset);
       slot.pendingTrainer = null;
+      if (Number.isFinite(pod.defeatAt)) pod.defeatAt = time-120;
     }
     if (!slot.reveal) return;
     if (config.reducedMotion || elapsed>=850) {
@@ -456,8 +432,7 @@ export function createBattlefield() {
 
   function poseTrainer(slot, name, progress, time, {direction, lookYaw=0}={}) {
     const animation = slot?.animation;
-    const clipName = ['command','throw','victory'].includes(name) ? 'idle'
-      : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
+    const clipName = name==='throw' ? 'command' : name==='victory' ? 'idle' : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
     const clip = animation?.clips.get(clipName);
     if (!clip) return;
     const animate = !config.reducedMotion;
@@ -490,9 +465,9 @@ export function createBattlefield() {
       animation.action = animation.mixer.clipAction(clip).reset().play();
       animation.action.paused = true;
     }
-    const sample = clipName==='idle' ? (animate ? (phase*.84/clip.duration)%1 : .14)
-      : name==='ready' ? .22+breath*.018
-      : name==='defeat' ? .84*THREE.MathUtils.smoothstep(progress,.12,.87) : progress;
+    const sample = name==='idle' || name==='victory' ? (animate ? (phase*.84/clip.duration)%1 : .14)
+      : name==='throw' ? THREE.MathUtils.smoothstep(progress,.22,.89)
+      : name==='ready' ? .22+breath*.018 : name==='defeat' ? Math.min(.84,progress) : progress;
     animation.action.time = sample*clip.duration;
     animation.mixer.update(0);
     joints.forEach((joint,index)=>{ if (joint) jointBase[index].copy(joint.quaternion); });
@@ -539,22 +514,22 @@ export function createBattlefield() {
       aimTrainerLimb(forearm,hand,-.38,.20,-1,.72);
       aimTrainerLimb(leftArm,leftForearm,-.34,-.92,-.16,.38);
     } else if (name==='command') {
-      const windup = ease(.035,.24)*(1-ease(.25,.47));
-      const point = ease(.24,.49)*(1-ease(.49,.88));
-      const gesture = ease(.035,.18)*(1-ease(.73,.98));
+      const windup = ease(.015,.18)*(1-ease(.22,.39));
+      const point = ease(.22,.46)*(1-ease(.60,.97));
       const armLead = Math.sin(-aim);
-      slot.position.x += side*.026*windup+armLead*.048*point;
+      slot.position.x += side*.034*windup+armLead*.054*point;
       slot.position.y -= .021*windup+.030*point;
       slot.position.z += .03*windup-.043*point;
-      tilt(8,1,aim*.22*point-.12*windup);
-      tilt(3,0,-.095*point+.055*windup);
-      tilt(3,1,aim*.18*point-.08*windup);
-      tilt(4,1,gaze*.34+aim*.15*ease(.045,.36));
-      reachTrainerHand(arm,forearm,hand,.17+armLead*.48*point,-.75+.28*windup+.53*point,
-        -.08-.24*windup-.72*point,1,gesture);
-      tilt(2,0,-.14*windup+.12*point);
-      tilt(2,2,-.11*point);
-      reachTrainerHand(leftArm,leftForearm,leftHand,-.17,-.89,.09,-1,gesture*.70);
+      tilt(8,1,aim*.28*point-.18*windup);
+      tilt(3,0,-.11*point+.07*windup);
+      tilt(3,1,aim*.24*point-.095*windup);
+      tilt(4,1,gaze*.32+aim*.13*ease(.04,.31));
+      aimTrainerLimb(arm,forearm,.40,-.08,.26,windup*.82);
+      aimTrainerLimb(forearm,hand,-.38,.62,-.70,windup*.83);
+      aimTrainerLimb(arm,forearm,armLead*.62+.20,.12,-1,point*.95);
+      aimTrainerLimb(forearm,hand,armLead*.78+.04,.07,-1,point*.91);
+      aimTrainerLimb(leftArm,leftForearm,-.46,-.87,.31,point*.66);
+      aimTrainerLimb(leftForearm,leftHand,.25,-.86,.25,point*.43);
     } else if (name==='brace' || name==='evade') {
       const dodge = name==='evade';
       const recoil = ease(0,dodge?.21:.13)*(1-ease(dodge?.42:.27,.91));
@@ -573,26 +548,24 @@ export function createBattlefield() {
       aimTrainerLimb(leftArm,leftForearm,dodge?-.7:-.72,-.46,dodge?.22:-.55,recoil*.85);
       aimTrainerLimb(leftForearm,leftHand,.45,.41,-1,recoil*.79);
     } else if (name==='throw') {
-      const windup = ease(.02,.24)*(1-ease(.25,.43));
-      const release = ease(.25,.45)*(1-ease(.56,.91));
-      const follow = ease(.445,.66)*(1-ease(.69,.96));
-      const gesture = ease(.015,.14)*(1-ease(.72,1));
+      const windup = ease(.03,.22)*(1-ease(.24,.45));
+      const release = ease(.28,.46)*(1-ease(.57,.89));
+      const follow = ease(.44,.65)*(1-ease(.68,.96));
       const forwardX = Math.sin(-aim), forwardZ = -Math.cos(aim);
-      slot.position.x += .045*windup+forwardX*.060*release-.025*follow;
-      slot.position.z += .048*windup+forwardZ*.076*release;
-      slot.position.y -= .028*windup+.050*release;
-      slot.rotation.y += aim*.20*release-.145*windup;
-      tilt(8,1,aim*.17*release-.17*windup);
-      tilt(3,1,aim*.26*release-.23*windup);
-      tilt(3,0,.08*windup-.19*follow);
-      tilt(4,1,aim*.31*ease(.055,.37)*(1-ease(.72,.97)));
-      reachTrainerHand(arm,forearm,hand,.18+.26*windup+forwardX*.60*release-.26*follow,
-        -.65+.93*windup+.84*release-.49*follow,
-        -.12+.25*windup+forwardZ*.72*release+.18*follow,1,gesture);
-      const wristRelease = ease(.395,.53)*(1-ease(.64,.96));
-      tilt(2,0,-.2*windup+.36*wristRelease);
-      tilt(2,2,.15*windup-.16*follow);
-      reachTrainerHand(leftArm,leftForearm,leftHand,-.26,-.83+.28*windup,-.08-.38*windup+.13*follow,-1,gesture*.78);
+      slot.position.x += .051*windup+forwardX*.082*release-.027*follow;
+      slot.position.z += .057*windup+forwardZ*.078*release;
+      slot.position.y -= .025*windup+.066*release;
+      slot.rotation.y += aim*.27*release-.18*windup;
+      tilt(8,1,aim*.20*release-.22*windup);
+      tilt(3,1,aim*.32*release-.30*windup);
+      tilt(3,0,.11*windup-.27*follow);
+      tilt(4,1,aim*.34*ease(.07,.42));
+      aimTrainerLimb(arm,forearm,.56,.22,.55,windup*.92);
+      aimTrainerLimb(forearm,hand,-.42,.73,-.21,windup*.92);
+      aimTrainerLimb(arm,forearm,forwardX*.71+.15,.36-follow*.45,forwardZ,release*.96);
+      aimTrainerLimb(forearm,hand,forwardX*.88+.03,.36-follow*.78,forwardZ,release*.96);
+      aimTrainerLimb(leftArm,leftForearm,-.57,-.65,-.50,windup*.58);
+      aimTrainerLimb(leftArm,leftForearm,-.50,-.86,.26,release*.61);
     } else if (name==='reveal') {
       const turn = Math.sin(progress*Math.PI);
       slot.rotation.y += turn*.23;
@@ -600,22 +573,16 @@ export function createBattlefield() {
       tilt(3,1,turn*.22);
       tilt(4,0,-turn*.11);
     } else if (name==='defeat') {
-      const check = ease(.01,.17)*(1-ease(.20,.44));
-      const rightDrop = ease(.19,.57), leftDrop = ease(.29,.69);
-      const slump = ease(.31,.83);
-      const settle = ease(.68,1);
-      slot.position.x += side*(.018*check+.045*slump);
-      slot.position.y -= .068*slump-.017*check-.015*settle;
-      slot.position.z += .025*check-.027*slump;
-      tilt(8,2,side*.068*slump);
-      tilt(3,0,.07*check-.17*slump+.035*settle);
-      tilt(3,2,-side*.10*slump);
-      tilt(4,1,side*.19*check-side*.13*slump);
-      tilt(4,0,-.12*check-.20*ease(.38,.88)+.027*settle);
-      reachTrainerHand(arm,forearm,hand,.25-.055*rightDrop,-.84+.43*check,-.09-.22*check,1,Math.max(check*.73,rightDrop));
-      reachTrainerHand(leftArm,leftForearm,leftHand,-.17,-.88+.22*check,.09-.11*check,-1,Math.max(check*.36,leftDrop));
-      tilt(2,0,-.13*rightDrop);
-      tilt(7,0,-.09*leftDrop);
+      const drop = ease(.13,.82);
+      slot.position.x += side*.033*drop;
+      slot.position.y -= drop*.079;
+      tilt(8,0,-.08*drop);
+      tilt(3,0,-.19*drop);
+      tilt(4,0,-.14*drop);
+      aimTrainerLimb(arm,forearm,.26,-1,-.15,drop*.91);
+      aimTrainerLimb(forearm,hand,-.36,-.64,-.46,drop*.91);
+      aimTrainerLimb(leftArm,leftForearm,-.26,-1,-.15,drop*.91);
+      aimTrainerLimb(leftForearm,leftHand,.36,-.64,-.46,drop*.91);
     } else if (name==='victory') {
       const salute = ease(.12,.66);
       const windup = ease(0,.22)*(1-ease(.28,.58));
@@ -633,7 +600,7 @@ export function createBattlefield() {
       aimTrainerLimb(leftForearm,leftHand,.73,-.69,-.36,salute*.84);
     }
     if (animate && animation.blendAt != null) {
-      const duration = name==='idle' ? 250 : name==='ready' || name==='defeat' ? 200 : 120;
+      const duration = name==='idle' ? 250 : name==='ready' ? 200 : 120;
       const blend = THREE.MathUtils.smoothstep(time-animation.blendAt,0,duration);
       slot.position.lerp(animation.previousPosition,1-blend);
       slot.quaternion.slerp(animation.previousRotation,1-blend);
@@ -676,7 +643,7 @@ export function createBattlefield() {
     draftModels = null;
   }
 
-  function updateModels(resultJustFinished) {
+  function updateModels() {
     const knockouts = new Set((config.cues || []).filter(cue => cue.kind === 'knockout').flatMap(cue => cue.targetIds));
     const hits = new Set((config.cues || []).filter(cue => cue.kind === 'hit').flatMap(cue => cue.targetIds));
     const started = performance.now();
@@ -704,10 +671,8 @@ export function createBattlefield() {
         pod.faintAt = null;
         pod.faintWait = null;
       }
-      const lostResult = config.victoryWinners?.length && !config.victoryWinners.includes(pod.id);
-      const defeated = !pod.raidBoss && (player?.eliminated || lostResult);
-      if (defeated && pod.defeatAt == null) pod.defeatAt = knockouts.has(pod.id) || resultJustFinished ? started : -Infinity;
-      if (!defeated) pod.defeatAt = null;
+      if (player?.eliminated && pod.defeatAt == null) pod.defeatAt = knockouts.has(pod.id) ? started : -Infinity;
+      if (!player?.eliminated) pod.defeatAt = null;
       if (pod.modelKey === key) continue;
       const knockedOut = !config.reducedMotion && pod.visual && knockouts.has(pod.id);
       const down = pod.down || 0;
@@ -1697,10 +1662,7 @@ export function createBattlefield() {
     const fallen = !config.reducedMotion && pods.find(pod=>['knockout','deploy'].includes(pod.change?.kind));
     const switching = config.coastalBattle && !config.reducedMotion && pods.find(pod=>pod.change?.kind==='switch');
     const switchFocus = switching && {targetIds:[switching.id],trainer:true};
-    const ownDefeat = !config.reducedMotion && config.camera==='table' && pods.find(pod=>pod.id===config.viewerId &&
-      Number.isFinite(pod.defeatAt) && time-pod.defeatAt<trainerDefeatDuration && !pod.change?.waitForHit);
-    const defeatFocus = ownDefeat && {targetIds:[ownDefeat.id],trainer:true};
-    const actionFocus = !config.reducedMotion && (switchFocus || battleEffects?.responseFocus || defeatFocus ||
+    const actionFocus = !config.reducedMotion && (switchFocus || battleEffects?.responseFocus ||
       (fallen && {targetIds:[fallen.id],sourceId:config.turnId}));
     const focus = eligible ? null : nearFocus || actionFocus || config.focus;
     const revealedTrainer = config.reducedMotion ? null : revealedTrainerAt(time);
@@ -1865,7 +1827,7 @@ export function createBattlefield() {
         const reaction = motion.cue.kind==='dodge' ? 'evade' : 'brace';
         poseTrainer(pod.trainerSlot,reaction,motion.t,time,{direction:trainerDirection,lookYaw});
       } else if (pod.defeatAt != null && !pod.change?.waitForHit) {
-        poseTrainer(pod.trainerSlot,'defeat',config.reducedMotion ? 1 : THREE.MathUtils.clamp((time-pod.defeatAt)/trainerDefeatDuration,0,1),time);
+        poseTrainer(pod.trainerSlot,'defeat',config.reducedMotion ? 1 : THREE.MathUtils.clamp((time-pod.defeatAt)/1130,0,1),time);
       } else if (config.victoryWinners?.includes(pod.id) && !battleEffects?.active) {
         pod.victoryAt ??= time;
         poseTrainer(pod.trainerSlot,'victory',config.reducedMotion ? 1 : THREE.MathUtils.clamp((time-pod.victoryAt)/1050,0,1),time);
@@ -2086,7 +2048,6 @@ export function createBattlefield() {
   return {
     mount(nextHost, nextConfig) {
       const sameTable = config?.roomCode && config.roomCode===nextConfig.roomCode && config.theme===nextConfig.theme;
-      const resultJustFinished = sameTable && !config.victoryWinners?.length && nextConfig.victoryWinners?.length;
       const sameViewer = sameTable && config.viewerId===nextConfig.viewerId;
       if (!sameViewer || nextConfig.reducedMotion) identityReveals.length = 0;
       if (!sameViewer || !nextConfig.turnId || !nextConfig.turnNumber) {
@@ -2122,7 +2083,7 @@ export function createBattlefield() {
       marked = [];
       aimBottom = 0;
       mountDraftModels();
-      updateModels(resultJustFinished);
+      updateModels();
       battleEffects?.preload(config.eventTypes);
       const now = performance.now();
       const cues = config.cues || [];
