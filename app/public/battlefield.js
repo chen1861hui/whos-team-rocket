@@ -31,7 +31,7 @@ const palettes = {
 };
 
 const trainerRevealColors = {leader:0x89e5ff,gym:0x93f1bf,rocket:0xff745c,challenger:0xffd58a,jenny:0x79baff,joy:0xffaad8};
-const pokemonPodiumTop = .26;
+const lakeRockTop = .26;
 const pokemonModelVersions = {16:28,17:28,18:28,88:31,92:19,94:25,122:18,143:18,146:23,'351-sun':27,'351-rain':26,172:29,212:29,238:29,239:29,242:29,440:29,446:29,464:29,466:29,158:30,159:30,160:30,173:30,176:30,179:30,180:30,181:30,202:30,233:30,252:30,253:30,254:30,290:30,291:30,292:30,359:30,360:30,462:30,468:30,474:30,570:30,571:30};
 function shorelineLeaves() {
   const positions = [], colors = [];
@@ -94,7 +94,9 @@ export function createBattlefield() {
   const trainerCameraRotation = new THREE.Quaternion();
   const orbit = new THREE.Spherical(19,1.05,0);
   const canvas = renderer.domElement;
-  let orbitDrag;
+  const aimRay = new THREE.Raycaster();
+  const aimPoint = new THREE.Vector2();
+  let orbitDrag, aimPress;
   let scene, host, config, battleEffects, terrain, lakeTerrain, radioTerrain, silphTerrain, objectiveTerrain, contactMap, geometryKey = '', pods = [], labelLayer, spriteLayer, targetLayer, observer, disposed = false, lost = false, lastFrame = 0;
 
   function shadeModel(model, muted, faded) {
@@ -141,18 +143,49 @@ export function createBattlefield() {
   }
   const freeOrbitActive = () => config?.camera==='free' && host?.dataset.camera==='free';
   canvas.addEventListener('pointerdown',event=>{
+    aimPress = event.isPrimary && event.button===0 && eligible?.length
+      ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
     if (!freeOrbitActive() || event.button!==0 || orbitDrag) return;
     orbitDrag={id:event.pointerId,x:event.clientX,y:event.clientY};
     canvas.setPointerCapture(event.pointerId);
     canvas.focus({preventScroll:true});
   });
   canvas.addEventListener('pointermove',event=>{
+    if (event.pointerId===aimPress?.id && Math.hypot(event.clientX-aimPress.x,event.clientY-aimPress.y)>7) aimPress=null;
     if (event.pointerId!==orbitDrag?.id || !freeOrbitActive()) return;
     const {x,y}=orbitDrag;
     orbitDrag.x=event.clientX; orbitDrag.y=event.clientY;
     moveOrbit((event.clientX-x)*.006,(event.clientY-y)*.006);
   });
+  canvas.addEventListener('pointercancel',event=>{
+    if (event.pointerId===aimPress?.id) aimPress=null;
+  });
   canvas.addEventListener('lostpointercapture',()=>{ orbitDrag=undefined; });
+  canvas.addEventListener('click',event=>{
+    const press = aimPress;
+    aimPress = null;
+    if (!press || !eligible?.length || Math.hypot(event.clientX-press.x,event.clientY-press.y)>7) return;
+    const {left,top,width,height} = canvas.getBoundingClientRect();
+    aimPoint.set((event.clientX-left)*2/width-1,1-(event.clientY-top)*2/height);
+    aimRay.layers.mask = camera.layers.mask;
+    aimRay.setFromCamera(aimPoint,camera);
+    const seatByMesh = new Map();
+    for (const pod of pods) {
+      const model = pod.visual?.model ?? pod.proxy;
+      model.traverseVisible(part=>{
+        if (!part.isMesh || part.userData.pokemonEffect || !part.layers.test(aimRay.layers)) return;
+        if (part.isSkinnedMesh) {
+          // Use the bounds of the pose currently on screen.
+          part.computeBoundingSphere();
+          if (part.boundingBox) part.computeBoundingBox();
+        }
+        seatByMesh.set(part,pod.id);
+      });
+    }
+    const [hit] = aimRay.intersectObjects([...seatByMesh.keys()],false);
+    const target = hit && seatByMesh.get(hit.object);
+    if (eligible.includes(target)) config.selectActivePokemon?.(target);
+  });
   canvas.addEventListener('wheel',event=>{
     if (!freeOrbitActive()) return;
     event.preventDefault();
@@ -247,6 +280,7 @@ export function createBattlefield() {
     slot.restPosition = slot.position.clone();
     slot.restYaw = slot.rotation.y;
     slot.idleSide = index%2 ? -1 : 1;
+    slot.idlePhase = index*.73+(leader ? .32 : 1.18);
     parent.add(slot);
     trainerSlots.push(slot);
     slot.defaultProfile = leader ? (gymLeaderProfiles[config.theme] || gymLeaderProfiles.fire) : civilianProfiles[index % civilianProfiles.length];
@@ -311,25 +345,69 @@ export function createBattlefield() {
         new THREE.Vector3(0,1,0).applyQuaternion(inverse),
         new THREE.Vector3(0,0,1).applyQuaternion(inverse)];
     });
-    slot.animation = {mixer,joints,clips:new Map(asset.animations.map(clip=>[clip.name,clip])),
+    const inverseStation = slot.parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const feet = [9,12].flatMap(index=>{
+      const [thigh,knee,foot] = joints.slice(index,index+3);
+      if (!thigh || !knee || !foot) return [];
+      return [{
+        thigh,knee,foot,
+        position:slot.parent.worldToLocal(foot.getWorldPosition(new THREE.Vector3())),
+        rotation:inverseStation.clone().multiply(foot.getWorldQuaternion(new THREE.Quaternion())),
+      }];
+    });
+    slot.animation = {mixer,joints,feet,clips:new Map(asset.animations.map(clip=>[clip.name,clip])),
       idleAxes,idleRotation:new THREE.Quaternion(),
-      jointBase:joints.map(()=>new THREE.Quaternion()),hasOverlay:false};
+      jointBase:joints.map(()=>new THREE.Quaternion()),hasOverlay:false,
+      previousJoints:joints.map(()=>new THREE.Quaternion()),
+      previousPosition:new THREE.Vector3(),previousRotation:new THREE.Quaternion()};
     slot.ballHand = joints[2];
   }
 
   // The trainer assets face +Z. Pose directions use +X on the trainer's right and -Z forward.
   const trainerPoseBasis = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),Math.PI);
   const poseFacing = new THREE.Quaternion(), parentInverse = new THREE.Quaternion(), limbTurn = new THREE.Quaternion();
-  const boneFrom = new THREE.Vector3(), boneTo = new THREE.Vector3(), limbAim = new THREE.Vector3();
+  const boneFrom = new THREE.Vector3(), boneTo = new THREE.Vector3(), limbAim = new THREE.Vector3(), localAim = new THREE.Vector3();
   function aimTrainerLimb(joint, tip, x, y, z, weight) {
+    aimTrainerJoint(joint,tip,limbAim.set(x,y,z).applyQuaternion(poseFacing),weight);
+  }
+  function aimTrainerJoint(joint, tip, direction, weight) {
     if (!joint?.parent || !tip || weight<=0) return;
     joint.getWorldPosition(boneFrom);
     tip.getWorldPosition(boneTo);
     joint.parent.getWorldQuaternion(parentInverse).invert();
     boneTo.sub(boneFrom).normalize().applyQuaternion(parentInverse);
-    limbAim.set(x,y,z).normalize().applyQuaternion(poseFacing).applyQuaternion(parentInverse);
-    limbTurn.identity().slerp(parentInverse.setFromUnitVectors(boneTo,limbAim),weight);
+    localAim.copy(direction).normalize().applyQuaternion(parentInverse);
+    limbTurn.identity().slerp(parentInverse.setFromUnitVectors(boneTo,localAim),weight);
     joint.quaternion.premultiply(limbTurn);
+  }
+
+  const hipPoint = new THREE.Vector3(), kneePoint = new THREE.Vector3(), footPoint = new THREE.Vector3();
+  const footGoal = new THREE.Vector3(), legAxis = new THREE.Vector3(), kneeBend = new THREE.Vector3();
+  const legAim = new THREE.Vector3(), stationRotation = new THREE.Quaternion();
+  function plantTrainerFeet(slot, feet) {
+    slot.parent.getWorldQuaternion(stationRotation);
+    for (const {thigh,knee,foot,position,rotation} of feet) {
+      thigh.getWorldPosition(hipPoint);
+      knee.getWorldPosition(kneePoint);
+      foot.getWorldPosition(footPoint);
+      slot.parent.localToWorld(footGoal.copy(position));
+      const upperLength = hipPoint.distanceTo(kneePoint), lowerLength = kneePoint.distanceTo(footPoint);
+      legAxis.subVectors(footGoal,hipPoint);
+      const distance = legAxis.length();
+      if (distance<.001 || upperLength<.001 || lowerLength<.001) continue;
+      legAxis.divideScalar(distance);
+      const reach = THREE.MathUtils.clamp(distance,Math.abs(upperLength-lowerLength)+.0001,upperLength+lowerLength-.0001);
+      const along = (upperLength**2-lowerLength**2+reach**2)/(2*reach);
+      // Point the knee toward the toes while the ankle stays fixed to the stand.
+      kneeBend.set(0,0,-1).applyQuaternion(poseFacing);
+      kneeBend.addScaledVector(legAxis,-kneeBend.dot(legAxis)).normalize();
+      legAim.copy(legAxis).multiplyScalar(along).addScaledVector(kneeBend,Math.sqrt(Math.max(0,upperLength**2-along**2)));
+      aimTrainerJoint(thigh,knee,legAim,1);
+      knee.getWorldPosition(kneePoint);
+      aimTrainerJoint(knee,foot,legAim.copy(footGoal).sub(kneePoint),1);
+      foot.parent.getWorldQuaternion(parentInverse).invert();
+      foot.quaternion.copy(parentInverse.multiply(stationRotation).multiply(rotation));
+    }
   }
 
   function animateTrainerReveal(pod,time) {
@@ -354,152 +432,171 @@ export function createBattlefield() {
 
   function poseTrainer(slot, name, progress, time, {direction, lookYaw=0}={}) {
     const animation = slot?.animation;
-    const clipName = name==='throw' ? 'command' : name==='victory' ? 'idle' : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
+    const clipName = name==='throw' ? 'command' : name==='victory' || name==='defeat' ? 'idle' : ['ready','evade','reveal'].includes(name) ? 'brace' : name;
     const clip = animation?.clips.get(clipName);
     if (!clip) return;
     const animate = !config.reducedMotion;
+    const {joints,jointBase} = animation;
+    if (slot.motion !== name) {
+      animation.blendAt = animate && slot.motion ? time : null;
+      if (animation.blendAt != null) {
+        animation.previousPosition.copy(slot.position);
+        animation.previousRotation.copy(slot.quaternion);
+        joints.forEach((joint,index)=>{ if (joint) animation.previousJoints[index].copy(joint.quaternion); });
+      }
+      slot.motion = name;
+    }
+    const delta = Math.min(100,Math.max(0,time-(animation.lastPoseTime ?? time)));
+    animation.lastPoseTime = time;
+    animation.gaze = animate
+      ? THREE.MathUtils.lerp(animation.gaze ?? lookYaw,lookYaw,1-Math.exp(-delta/100)) : lookYaw;
+    animation.attention = animate
+      ? THREE.MathUtils.lerp(animation.attention ?? lookYaw,lookYaw,1-Math.exp(-delta/235)) : lookYaw;
+    const phase = time*.001+slot.idlePhase;
+    const breath = animate ? Math.sin(phase*2.3+Math.sin(phase*.52)*.3) : 0;
     slot.position.copy(slot.restPosition);
     slot.rotation.set(0,slot.restYaw,0);
-    const {joints,jointBase} = animation;
     if (animation.hasOverlay) {
       joints.forEach((joint,index)=>joint?.quaternion.copy(jointBase[index]));
       animation.hasOverlay = false;
     }
     if (animation.action?.getClip() !== clip) {
-      const next = animation.mixer.clipAction(clip);
-      if (animation.outgoing!==next) animation.outgoing?.stop();
-      animation.outgoing = animation.action;
-      animation.action = next.reset().play();
+      animation.action?.stop();
+      animation.action = animation.mixer.clipAction(clip).reset().play();
       animation.action.paused = true;
-      animation.blendAt = time;
     }
-    if (animation.outgoing) {
-      const weight = animate ? THREE.MathUtils.smoothstep(time-animation.blendAt,0,170) : 1;
-      animation.action.setEffectiveWeight(weight);
-      if (weight>=1) {
-        animation.outgoing.stop();
-        animation.outgoing = null;
-      } else animation.outgoing.setEffectiveWeight(1-weight);
-    }
-    const sample = name==='idle' || name==='victory' ? .14 : name==='throw' ? THREE.MathUtils.smoothstep(progress,.27,.89) :
-      name==='ready' ? .26 : name==='defeat' ? Math.min(.84,progress) : progress;
+    const sample = name==='idle' || name==='victory' ? (animate ? (phase*.84/clip.duration)%1 : .14)
+      : name==='throw' ? THREE.MathUtils.smoothstep(progress,.22,.89)
+      : name==='ready' ? .22+breath*.018 : name==='defeat' ? 0 : progress;
     animation.action.time = sample*clip.duration;
     animation.mixer.update(0);
-    const changed = slot.motion !== name;
-    slot.motion = name;
-    if (changed) animation.poseAt = time;
     joints.forEach((joint,index)=>{ if (joint) jointBase[index].copy(joint.quaternion); });
     animation.hasOverlay = true;
-    const [arm,forearm,hand,chest,head,leftArm,leftForearm,leftHand] = joints;
+    const [arm,forearm,hand,,,leftArm,leftForearm,leftHand] = joints;
     slot.getWorldQuaternion(poseFacing).multiply(trainerPoseBasis);
     const side = slot.idleSide;
     const tilt=(index,axis,angle)=>{
       const basis=animation.idleAxes[index]?.[axis];
       if (basis) joints[index].quaternion.premultiply(animation.idleRotation.setFromAxisAngle(basis,angle));
     };
-    const braceLeg = (index,bend)=>{
-      tilt(index,0,bend);
-      tilt(index+1,0,-bend*1.68);
-      tilt(index+2,0,bend*.68);
-    };
     const ease = (from,to)=>THREE.MathUtils.smoothstep(progress,from,to);
+    const aim = direction?.lengthSq()>.01 ? THREE.MathUtils.clamp(Math.atan2(-direction.x,-direction.z),-.94,.94) : 0;
+    const gaze = animation.gaze, attention = animation.attention;
+    slot.position.y -= .025;
     if (name==='idle') {
-      const entry=animate ? THREE.MathUtils.smoothstep(time-animation.poseAt,0,220) : 1;
       const composed = slot.modelProfile==='erika' || slot.modelProfile==='joy' || slot.modelProfile==='civilian-older-f';
-      const stance = composed ? .075 : .14;
-      tilt(8,2,side*stance*entry);
-      tilt(3,2,-side*stance*.72*entry);
-      tilt(3,1,side*.13*entry);
-      tilt(4,1,lookYaw*.65*entry);
-      braceLeg(side>0?9:12,stance*entry);
+      const shift = animate ? Math.sin(phase*.86)*.021 : 0;
+      const balance = side*(composed ? .014 : .033)+shift;
+      slot.position.x += balance;
+      slot.position.y += breath*.009;
+      tilt(8,2,balance*.85);
+      tilt(3,2,-balance*.68+breath*.009);
+      tilt(3,0,-.014*breath);
+      tilt(3,1,side*.045+attention*.26);
+      tilt(4,1,gaze*.64-attention*.18);
+      tilt(4,0,breath*.016);
       if (composed) {
-        aimTrainerLimb(arm,forearm,.12,-1,-.28,.72*entry);
-        aimTrainerLimb(leftArm,leftForearm,-.12,-1,-.28,.72*entry);
-        aimTrainerLimb(forearm,hand,-.63,-.32,-.85,.74*entry);
-        aimTrainerLimb(leftForearm,leftHand,.63,-.32,-.85,.74*entry);
+        aimTrainerLimb(arm,forearm,.11,-1,-.17,.50);
+        aimTrainerLimb(leftArm,leftForearm,-.11,-1,-.17,.50);
+        aimTrainerLimb(forearm,hand,-.45,-.58,-.68,.56);
+        aimTrainerLimb(leftForearm,leftHand,.45,-.58,-.68,.56);
       } else {
         const [upper,lower,wrist] = side>0 ? [arm,forearm,hand] : [leftArm,leftForearm,leftHand];
-        aimTrainerLimb(upper,lower,side*.33,-1,.08,.75*entry);
-        aimTrainerLimb(lower,wrist,-side*.72,-.72,-.55,.8*entry);
+        aimTrainerLimb(upper,lower,side*.27,-1,.08,.52);
+        aimTrainerLimb(lower,wrist,-side*.52,-.78,-.42,.59);
       }
     } else if (name==='ready') {
-      const ready = THREE.MathUtils.smoothstep(time-animation.poseAt,0,280);
-      slot.position.y -= .055*ready;
-      tilt(3,0,-.15*ready);
-      tilt(4,1,lookYaw*.55*ready);
-      braceLeg(9,.18*ready);
-      braceLeg(12,.11*ready);
-      aimTrainerLimb(arm,forearm,.34,-1,-.2,ready*.76);
-      aimTrainerLimb(forearm,hand,-.36,.34,-1,ready*.86);
+      slot.position.set(slot.restPosition.x+side*.029,slot.position.y-.038+breath*.007,slot.restPosition.z);
+      tilt(3,0,-.115-breath*.012);
+      tilt(3,1,attention*.21);
+      tilt(4,1,gaze*.54-attention*.13);
+      aimTrainerLimb(arm,forearm,.29,-1,-.25,.67);
+      aimTrainerLimb(forearm,hand,-.38,.20,-1,.72);
+      aimTrainerLimb(leftArm,leftForearm,-.34,-.92,-.16,.38);
     } else if (name==='command') {
-      const windup = ease(0,.16)*(1-ease(.19,.32));
-      const point = ease(.17,.34)*(1-ease(.66,.98));
-      const aim = direction?.lengthSq()>.01 ? THREE.MathUtils.clamp(Math.atan2(-direction.x,-direction.z),-.94,.94) : 0;
-      tilt(8,1,aim*.47*point+side*.20*windup);
-      tilt(3,0,-.18*point+.11*windup);
-      tilt(3,1,aim*.28*point);
-      tilt(4,1,lookYaw*.36*point);
-      braceLeg(9,.19*point);
-      slot.position.y -= .035*point;
-      aimTrainerLimb(arm,forearm,.46,.24,.38,windup*.92);
-      aimTrainerLimb(forearm,hand,-.35,.66,-.35,windup*.9);
-      aimTrainerLimb(arm,forearm,Math.sin(-aim)*.65+.14,.06+side*.15,-1,point*.97);
-      aimTrainerLimb(forearm,hand,Math.sin(-aim)*.70,.12+side*.11,-1,point*.96);
-      aimTrainerLimb(leftArm,leftForearm,-.56,-.8,.25,point*.75);
+      const windup = ease(.015,.18)*(1-ease(.22,.39));
+      const point = ease(.22,.46)*(1-ease(.60,.97));
+      const armLead = Math.sin(-aim);
+      slot.position.x += side*.034*windup+armLead*.054*point;
+      slot.position.y -= .021*windup+.030*point;
+      slot.position.z += .03*windup-.043*point;
+      tilt(8,1,aim*.28*point-.18*windup);
+      tilt(3,0,-.11*point+.07*windup);
+      tilt(3,1,aim*.24*point-.095*windup);
+      tilt(4,1,gaze*.32+aim*.13*ease(.04,.31));
+      aimTrainerLimb(arm,forearm,.40,-.08,.26,windup*.82);
+      aimTrainerLimb(forearm,hand,-.38,.62,-.70,windup*.83);
+      aimTrainerLimb(arm,forearm,armLead*.62+.20,.12,-1,point*.95);
+      aimTrainerLimb(forearm,hand,armLead*.78+.04,.07,-1,point*.91);
+      aimTrainerLimb(leftArm,leftForearm,-.46,-.87,.31,point*.66);
+      aimTrainerLimb(leftForearm,leftHand,.25,-.86,.25,point*.43);
     } else if (name==='brace' || name==='evade') {
-      const recoil = ease(0,.14)*(1-ease(.40,.94));
       const dodge = name==='evade';
+      const recoil = ease(0,dodge?.21:.13)*(1-ease(dodge?.42:.27,.91));
+      const settle = ease(.29,.49)*(1-ease(.56,.92));
       const away = direction?.x>0 ? -1 : 1;
-      tilt(3,0,(dodge?-.16:.25)*recoil);
-      tilt(3,2,-away*(dodge?.25:.14)*recoil);
-      tilt(4,0,-.24*recoil);
-      tilt(4,1,lookYaw*.43*recoil);
-      braceLeg(9,.18*recoil);
-      braceLeg(12,.28*recoil);
-      slot.position.y -= .078*recoil;
+      slot.position.x += away*(dodge?.105:.032)*recoil;
+      slot.position.z += (dodge?.02:.055)*recoil;
+      slot.position.y -= (dodge?.076:.053)*recoil;
+      tilt(8,2,-away*.09*recoil);
+      tilt(3,0,(dodge?-.14:.18)*recoil-.045*settle);
+      tilt(3,2,-away*(dodge?.19:.10)*recoil);
+      tilt(4,0,-.15*recoil);
+      tilt(4,1,gaze*.40*recoil);
       aimTrainerLimb(arm,forearm,dodge?.34:.75,-.42,-.65,recoil*.86);
-      aimTrainerLimb(forearm,hand,dodge?-.15:-.42,.6,-.9,recoil*.93);
+      aimTrainerLimb(forearm,hand,dodge?-.15:-.42,.44,-.9,recoil*.83);
       aimTrainerLimb(leftArm,leftForearm,dodge?-.7:-.72,-.46,dodge?.22:-.55,recoil*.85);
-      aimTrainerLimb(leftForearm,leftHand,.45,.48,-1,recoil*.9);
+      aimTrainerLimb(leftForearm,leftHand,.45,.41,-1,recoil*.79);
     } else if (name==='throw') {
-      const windup = Math.sin(Math.PI*THREE.MathUtils.smoothstep(progress,.11,.50));
-      const release = Math.sin(Math.PI*THREE.MathUtils.smoothstep(progress,.32,.86));
-      slot.position.x += release*.40;
-      slot.position.z -= release*.29;
-      slot.rotation.y -= (windup*.61+release*.66);
-      slot.rotation.x += windup*.08-release*.16;
-      arm?.rotateZ(windup*.58-release*.45);
-      forearm?.rotateX(-windup*.89+release*.32);
-      hand?.rotateZ(windup*.25-release*.30);
-      chest?.rotateY(windup*.31-release*.28);
-      head?.rotateY(release*.19);
-      braceLeg(9,.18*windup+.16*release);
-      braceLeg(12,.09*windup+.24*release);
+      const windup = ease(.03,.22)*(1-ease(.24,.45));
+      const release = ease(.28,.46)*(1-ease(.57,.89));
+      const follow = ease(.44,.65)*(1-ease(.68,.96));
+      const forwardX = Math.sin(-aim), forwardZ = -Math.cos(aim);
+      slot.position.x += .051*windup+forwardX*.082*release-.027*follow;
+      slot.position.z += .057*windup+forwardZ*.078*release;
+      slot.position.y -= .025*windup+.066*release;
+      slot.rotation.y += aim*.27*release-.18*windup;
+      tilt(8,1,aim*.20*release-.22*windup);
+      tilt(3,1,aim*.32*release-.30*windup);
+      tilt(3,0,.11*windup-.27*follow);
+      tilt(4,1,aim*.34*ease(.07,.42));
+      aimTrainerLimb(arm,forearm,.56,.22,.55,windup*.92);
+      aimTrainerLimb(forearm,hand,-.42,.73,-.21,windup*.92);
+      aimTrainerLimb(arm,forearm,forwardX*.71+.15,.36-follow*.45,forwardZ,release*.96);
+      aimTrainerLimb(forearm,hand,forwardX*.88+.03,.36-follow*.78,forwardZ,release*.96);
+      aimTrainerLimb(leftArm,leftForearm,-.57,-.65,-.50,windup*.58);
+      aimTrainerLimb(leftArm,leftForearm,-.50,-.86,.26,release*.61);
     } else if (name==='reveal') {
       const turn = Math.sin(progress*Math.PI);
-      slot.rotation.y += turn*.52;
-      slot.rotation.x = -.12*turn;
-      chest?.rotateY(turn*.27);
-      head?.rotateX(-turn*.14);
+      slot.rotation.y += turn*.23;
+      slot.position.y -= .018*turn;
+      tilt(3,1,turn*.22);
+      tilt(4,0,-turn*.11);
     } else if (name==='defeat') {
-      const drop = ease(.13,.82);
-      slot.position.y -= drop*.12;
-      tilt(8,0,-.11*drop);
-      tilt(3,0,-.28*drop);
-      tilt(4,0,-.37*drop);
-      braceLeg(9,.32*drop);
-      braceLeg(12,.25*drop);
-      aimTrainerLimb(arm,forearm,.26,-1,-.15,drop*.91);
-      aimTrainerLimb(forearm,hand,-.36,-.64,-.46,drop*.91);
-      aimTrainerLimb(leftArm,leftForearm,-.26,-1,-.15,drop*.91);
-      aimTrainerLimb(leftForearm,leftHand,.36,-.64,-.46,drop*.91);
+      // Keep the torso over the feet as the shoulders and hands relax.
+      const settle = ease(.18,.77);
+      const rightDrop = ease(.12,.53), leftDrop = ease(.22,.67);
+      const lowerHead = ease(.34,.84);
+      slot.position.x += side*.042*settle;
+      slot.position.y -= .042*settle;
+      slot.position.z += .024*settle;
+      tilt(8,2,side*.038*settle);
+      tilt(3,2,-side*.065*settle);
+      tilt(4,0,-.26*lowerHead);
+      tilt(4,1,-side*.085*lowerHead);
+      aimTrainerLimb(arm,forearm,.16,-1,-.03,rightDrop*.88);
+      aimTrainerLimb(forearm,hand,-.12,-1,.07,rightDrop*.9);
+      aimTrainerLimb(leftArm,leftForearm,-.19,-1,.06,leftDrop*.88);
+      aimTrainerLimb(leftForearm,leftHand,.08,-1,.03,leftDrop*.9);
     } else if (name==='victory') {
       const salute = ease(.12,.66);
       const windup = ease(0,.22)*(1-ease(.28,.58));
       const rocket = slot.modelProfile?.startsWith('rocket-');
-      tilt(8,2,side*.14*salute);
-      tilt(3,2,-side*.18*salute);
-      tilt(4,0,.12*salute);
+      slot.position.x += side*.047*salute;
+      slot.position.y -= .029*windup;
+      tilt(8,2,side*.09*salute);
+      tilt(3,2,-side*.11*salute);
+      tilt(4,0,.10*salute);
       aimTrainerLimb(arm,forearm,.43,-.64,-.35,windup*.94);
       aimTrainerLimb(forearm,hand,-.32,.78,-.22,windup*.92);
       aimTrainerLimb(arm,forearm,rocket?.93:.68,rocket?.55:.86,-.17,salute*.93);
@@ -507,6 +604,15 @@ export function createBattlefield() {
       aimTrainerLimb(leftArm,leftForearm,-.42,-1,0,salute*.9);
       aimTrainerLimb(leftForearm,leftHand,.73,-.69,-.36,salute*.84);
     }
+    if (animate && animation.blendAt != null) {
+      const duration = name==='idle' ? 250 : name==='ready' ? 200 : 120;
+      const blend = THREE.MathUtils.smoothstep(time-animation.blendAt,0,duration);
+      slot.position.lerp(animation.previousPosition,1-blend);
+      slot.quaternion.slerp(animation.previousRotation,1-blend);
+      joints.forEach((joint,index)=>joint?.quaternion.slerp(animation.previousJoints[index],1-blend));
+      if (blend>=1) animation.blendAt = null;
+    } else animation.blendAt = null;
+    plantTrainerFeet(slot,animation.feet);
   }
 
   function throwFromTrainer(pod, transition, t, release, land) {
@@ -520,7 +626,7 @@ export function createBattlefield() {
     }
     transition.releasePoint ??= point;
     const flight = THREE.MathUtils.clamp((t-release)/(land-release),0,1);
-    pod.ball.position.copy(transition.releasePoint).lerp(new THREE.Vector3(0,.47,-.24),flight);
+    pod.ball.position.copy(transition.releasePoint).lerp(new THREE.Vector3(0,pod.modelBaseY+.20,-.24),flight);
     pod.ball.position.y += 4*flight*(1-flight)*1.08;
     pod.ball.rotation.x = flight*Math.PI*3;
   }
@@ -694,8 +800,7 @@ export function createBattlefield() {
       return;
     }
     if (visual.faintWaist) {
-      // The original animation uses the open battlefield behind Snorlax. Center its
-      // lying pose on the smaller tabletop podium and keep its back on the surface.
+      // Center Snorlax's lying pose at its seat and keep its back on the surface.
       model.position.set(0,0,0);
       pod.modelSlot.parent.updateWorldMatrix(true,false);
       // Attached skinned meshes refresh bindMatrixInverse in updateMatrixWorld.
@@ -705,7 +810,7 @@ export function createBattlefield() {
       bounds.getCenter(faintCenter);
       faintLanding.setFromMatrixPosition(pod.modelSlot.matrixWorld);
       const settle = THREE.MathUtils.smoothstep(progress,.36,.74);
-      const floor = pod.modelSlot.parent.matrixWorld.elements[13]+pokemonPodiumTop+.01;
+      const floor = pod.floorY+.01;
       faintLanding.set((faintLanding.x-faintCenter.x)*settle,floor-bounds.min.y,(faintLanding.z-faintCenter.z)*settle);
       if (faintLanding.y<0) faintLanding.y *= settle;
       model.position.copy(faintLanding.applyQuaternion(pod.modelSlot.getWorldQuaternion(slotInverse).invert()));
@@ -714,7 +819,7 @@ export function createBattlefield() {
     if (visual.faintGroundScale!==model.scale.x) {
       model.position.y = 0;
       pod.modelSlot.updateMatrixWorld(true);
-      const floor = pod.modelSlot.parent.matrixWorld.elements[13]+pokemonPodiumTop+.01;
+      const floor = pod.floorY+.01;
       const gap = floor-flyingMotionBounds.setFromObject(model,true).min.y;
       visual.faintGroundOffset = Number.isFinite(gap)
         ? gap<0 ? gap*THREE.MathUtils.smoothstep(progress,.15,.95) : gap
@@ -959,6 +1064,7 @@ export function createBattlefield() {
     const layout = config.coastalBattle || radio
       ? coastalSeatLayout(config.players,config.viewerId)
       : fixedLayout?.seats ?? seatLayout(config.players,config.viewerId,seatRadius);
+    const fieldFloorY = .22;
     if (radio) {
       radioTerrain = createRadioTerrain(scene,renderer,sun);
       objectiveTerrain = radioTerrain.setObjective;
@@ -988,7 +1094,7 @@ export function createBattlefield() {
         }
         mesh(new THREE.ConeGeometry(10,6,8),mat(0x6c8291),0,-3.3,0).rotation.z=Math.PI;
       }
-      cylinder(11.8,.5,p.trim,0,-.65); cylinder(11.5,.6,p.edge,0,-.18); cylinder(10.8,.1,p.field,0,.17);
+      cylinder(11.8,.5,p.trim,0,-.65); cylinder(11.5,.6,p.edge,0,-.18); cylinder(10.8,.1,p.field,0,fieldFloorY-.05);
       ring(10.2,.09,0xe5ebcf,0,.235); ring(4.4,.07,0xe5ebcf,0,.245);
       // Central field emblem and opposing lanes stay clear for future attack effects.
       ring(2.05,.08,0xe8eed7,0,.26); ring(.62,.11,0xe8eed7,0,.27);
@@ -1027,41 +1133,38 @@ export function createBattlefield() {
       contactMap.colorSpace = THREE.SRGBColorSpace;
       contactMaterial = new THREE.MeshBasicMaterial({map:contactMap,transparent:true,depthWrite:false,toneMapped:false});
     }
+    const seatY = .24;
+    const floorY = lakeTerrain ? seatY+lakeRockTop
+      : (terrain?.floorY ?? radioTerrain?.floorY ?? silphTerrain?.floorY ?? fieldFloorY);
+    const floorOffset = floorY-seatY;
+    const modelBaseY = floorOffset+.01;
+    const markerY = floorOffset+(silph ? .026 : grass ? .015 : .009);
     let trainerIndex = 0;
     layout.forEach(position => {
       const rearShift = silphTerrain && position.slot===layout.length/2 ? 1.45 : 0;
-      const group=new THREE.Group(); group.position.set(position.x+rearShift,.24,position.z); group.rotation.y=position.angle;
+      const group=new THREE.Group(); group.position.set(position.x+rearShift,seatY,position.z); group.rotation.y=position.angle;
       scene.add(group);
       const color=colors[position.index%colors.length];
       const {leader,raidBoss,trainerAvatar} = layouts.get(position.id);
       let footShadow;
-      if (fire || grass) {
-        terrain.createPokemonPodium(group,pokemonPodiumTop);
-      } else if (lake) {
-        lakeTerrain.createSeat(group,pokemonPodiumTop,raidBoss);
+      if (lakeTerrain) {
+        lakeTerrain.createSeat(group,lakeRockTop,raidBoss);
       } else if (silphTerrain) {
-        footShadow = silphTerrain.createSeat(group,pokemonPodiumTop);
-      } else {
-        const facets = coast || radio ? 36 : 8;
-        cylinder(1.32,.16,p.trim,0,.06,0,group,facets);
-        cylinder(coast ? 1.24 : 1.17,.12,p.edge,0,pokemonPodiumTop-.06,0,group,facets);
+        footShadow = silphTerrain.createPokemonShadow(group);
       }
       if (contactMaterial) {
-        const plinthShadow = mesh(new THREE.PlaneGeometry(3.5,3.12),contactMaterial,.14,-.017,.13,group);
-        footShadow = mesh(new THREE.PlaneGeometry(1.94,1.82),contactMaterial,0,.263,-.24,group);
-        for (const shadow of [plinthShadow,footShadow]) {
-          shadow.rotation.x = -Math.PI/2;
-          shadow.castShadow = shadow.receiveShadow = false;
-        }
+        footShadow = mesh(new THREE.PlaneGeometry(1.94,1.82),contactMaterial,0,floorOffset+.003,-.24,group);
+        footShadow.rotation.x = -Math.PI/2;
+        footShadow.castShadow = footShadow.receiveShadow = false;
       }
-      const halo=ring(1.12,.075,color,0,.269,0,group);
+      const halo=ring(1.12,.075,color,0,markerY,0,group);
       halo.material.toneMapped = false;
-      const glowRing = ring(1.23,.18,0xffffff,0,.272,0,group);
+      const glowRing = ring(1.23,.18,0xffffff,0,markerY+.003,0,group);
       glowRing.visible = false;
       glowRing.receiveShadow = false;
       Object.assign(glowRing.material,{transparent:true,opacity:.29,depthWrite:false,toneMapped:false});
       // A neutral capsule is a model slot, not a claimed Pokémon asset.
-      const proxy=new THREE.Group(); proxy.position.set(0,.28,-.24); group.add(proxy);
+      const proxy=new THREE.Group(); proxy.position.set(0,floorOffset+.02,-.24); group.add(proxy);
       mesh(new THREE.SphereGeometry(.5,24,16,0,Math.PI*2,0,Math.PI/2),mat(color),0,.53,0,proxy);
       mesh(new THREE.SphereGeometry(.5,24,16,0,Math.PI*2,Math.PI/2,Math.PI/2),mat(0xeef0dc),0,.53,0,proxy);
       cylinder(.508,.075,p.trim,0,.53,0,proxy,32);
@@ -1120,16 +1223,16 @@ export function createBattlefield() {
         dais.traverse(part=>{ if (part.isMesh) part.layers.enable(1); });
       }
       if(leader) {
-        ring(1.27,.13,p.accent||0xffd477,0,.272,0,group);
+        ring(1.27,.13,p.accent||0xffd477,0,markerY+.003,0,group);
         if (!commandPost) {
           const pennant=mesh(new THREE.PlaneGeometry(.64,.98),mat(p.accent||0xffd477,{side:THREE.DoubleSide}),.84,1.2,1.68,group);
           pennant.rotation.y=-.2;
           box(.06,1.68,.06,p.trim,.49,.86,1.68,group);
         }
       }
-      const turnMarker=mesh(new THREE.OctahedronGeometry(.16),new THREE.MeshBasicMaterial({color:0xffd459}),0,2.1,0,group);
+      const turnMarker=mesh(new THREE.OctahedronGeometry(.16),new THREE.MeshBasicMaterial({color:0xffd459}),0,floorOffset+1.84,0,group);
       const modelSlot = new THREE.Group();
-      modelSlot.position.set(0,.27,-.24);
+      modelSlot.position.set(0,modelBaseY,-.24);
       group.add(modelSlot);
       const ball = new THREE.Group();
       group.add(ball);
@@ -1140,7 +1243,7 @@ export function createBattlefield() {
       orb(.135,0xfff4df,0,0,-.49,ball);
       const flash = mesh(new THREE.SphereGeometry(.75,20,14),new THREE.MeshBasicMaterial({
         color:0xfffaf0, transparent:true, blending:THREE.AdditiveBlending, depthWrite:false
-      }),0,1,-.24,group);
+      }),0,floorOffset+.74,-.24,group);
       flash.castShadow = flash.receiveShadow = false;
       const levelAura = new THREE.Group();
       levelAura.position.copy(modelSlot.position);
@@ -1156,7 +1259,8 @@ export function createBattlefield() {
       const sparkGeometry = new THREE.OctahedronGeometry(.10);
       for (let i=0; i<12; i++) levelSparks.add(new THREE.Mesh(sparkGeometry, levelSparkMaterial));
       levelAura.add(levelRing, levelSparks);
-      pods.push({id:position.id, angle:position.angle, position:new THREE.Vector3(group.position.x,2.65,position.z), spritePosition:group.localToWorld(new THREE.Vector3(0,.42,-.24)), halo, glowRing, footShadow, turnMarker, proxy, modelSlot, ball, flash, levelAura, levelRing, levelSparks, levelSparkMaterial, trainerSlot, trainerShadow, commandDais,
+      pods.push({id:position.id, angle:position.angle, position:new THREE.Vector3(group.position.x,floorY+2.15,position.z), spritePosition:group.localToWorld(new THREE.Vector3(0,floorOffset+.16,-.24)), floorY, modelBaseY,
+        halo, glowRing, footShadow, turnMarker, proxy, modelSlot, ball, flash, levelAura, levelRing, levelSparks, levelSparkMaterial, trainerSlot, trainerShadow, commandDais,
         raidBoss, rearStation, stationAngle:station?.angle ?? position.angle, stationPosition:station ? trainerParent.position : null});
     });
     battleEffects = createBattleEffects(scene,pods,modelForDex);
@@ -1177,7 +1281,7 @@ export function createBattlefield() {
       const {footprint, size} = pod.visual;
       const sine = Math.sin(pod.angle), cosine = Math.cos(pod.angle);
       const x = pod.position.x-.24*sine, z = pod.position.z-.24*cosine;
-      const floor = pod.modelSlot.parent.position.y+pokemonPodiumTop+.01;
+      const floor = pod.floorY+.01;
       const bottom = floor+footprint.bottom*size, top = floor+footprint.top*size;
       const center = point(x,bottom+(top-bottom)*.64,z);
       const body = {left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
@@ -1686,7 +1790,7 @@ export function createBattlefield() {
       const active=pod.id===config.turnId;
       const size = pod.visual?.size ?? pokemonLevelScale(pod.modelRequest?.level);
       pod.turnMarker.visible=active && !eligible;
-      pod.turnMarker.position.y=2.1+(size-1)*1.8+(config.reducedMotion?0:Math.sin(time*.002)*.08);
+      pod.turnMarker.position.y=pod.modelBaseY+1.83+(size-1)*1.8+(config.reducedMotion?0:Math.sin(time*.002)*.08);
       const isEligible = eligible?.includes(pod.id);
       pod.halo.material.color.setHex(eligible
         ? marked.includes(pod.id) ? 0xffbc4f : eligible.includes(pod.id) ? 0xb5ffe8 : 0x526560
@@ -1739,7 +1843,9 @@ export function createBattlefield() {
       } else if (!config.reducedMotion && !pod.change?.waitForHit && ['switch','deploy'].includes(pod.change?.kind)) {
         const deploying = pod.change.kind==='deploy';
         const progress = THREE.MathUtils.clamp((time-pod.change.started)/(deploying ? 1750 : 1420),0,1);
-        poseTrainer(pod.trainerSlot,'throw',deploying ? Math.max(0,(progress-.2)/.8) : progress,time);
+        const slot = pod.trainerSlot;
+        const direction = slot.parent.worldToLocal(pod.spritePosition.clone()).sub(slot.restPosition).setY(0).normalize();
+        poseTrainer(slot,'throw',deploying ? Math.max(0,(progress-.2)/.8) : progress,time,{direction});
       } else if (!config.reducedMotion && pod.id===config.defendingTrainerId) {
         poseTrainer(pod.trainerSlot,'ready',0,time,{lookYaw});
       } else {
@@ -1775,7 +1881,7 @@ export function createBattlefield() {
         if (!recovery) pod.recovery = null;
         if (pod.down && !faintDuration) {
           pod.modelSlot.rotation.z = -pod.down*1.24;
-          pod.modelSlot.position.set(pod.down*.27,.27+pod.down*.44,-.24);
+          pod.modelSlot.position.set(pod.down*.27,pod.modelBaseY+pod.down*.44,-.24);
         }
       }
       const leveling = pod.change?.kind === 'level-up';
@@ -1854,7 +1960,7 @@ export function createBattlefield() {
         if (motion && acting.rig?.airborne && !actingDown && !config.reducedMotion && (!pod.change || pod.change.waitForHit)) {
           // Attack and recoil can tilt a wing below the idle loop's lowest point.
           pod.modelSlot.updateMatrixWorld(true);
-          const floor = pod.modelSlot.parent.matrixWorld.elements[13]+pokemonPodiumTop;
+          const floor = pod.floorY;
           const wingBottom = flyingMotionBounds.setFromObject(acting.model,true).min.y;
           if (wingBottom < floor) pod.modelSlot.position.y += floor-wingBottom;
         }
@@ -1879,7 +1985,7 @@ export function createBattlefield() {
       label?.classList.toggle('world-effect-target',targets.includes(pod.id));
       label?.classList.toggle('world-peripheral',camera.aspect<.9 && host.dataset.camera==='target' &&
         !targets.includes(pod.id) && focus?.sourceId!==pod.id && config.viewerId!==pod.id);
-      pod.position.y = 2.65 + (size-1)*1.8 + (leveling ? pod.visual.model.position.y : 0);
+      pod.position.y = pod.floorY+2.15 + (size-1)*1.8 + (leveling ? pod.visual.model.position.y : 0);
       const labelAnchor = pod.position.clone();
       const labelLift = (pod.visual?.labelLift ?? 0)*size;
       labelAnchor.y += labelLift;
@@ -1917,7 +2023,7 @@ export function createBattlefield() {
       if (isEligible) {
         for (const target of targetLayer?.querySelectorAll(`[data-target-seat="${CSS.escape(pod.id)}"]:not([hidden])`) || []) {
           const point = pod.spritePosition.clone();
-          point.y = target.dataset.targetSlot ? point.y + .65*size : .53;
+          point.y = target.dataset.targetSlot ? point.y + .65*size : pod.floorY+.03;
           project(target,point);
         }
       }
@@ -1978,6 +2084,7 @@ export function createBattlefield() {
       host.dataset.mode = displayMode();
       observer?.disconnect(); observer=new ResizeObserver(resize); observer.observe(host);
       eligible = null;
+      aimPress = null;
       marked = [];
       aimBottom = 0;
       mountDraftModels();
