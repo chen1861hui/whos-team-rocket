@@ -142,25 +142,53 @@ export function createBattlefield() {
     draw(performance.now());
   }
   const freeOrbitActive = () => config?.camera==='free' && host?.dataset.camera==='free';
+  function stopOrbitDrag() {
+    const drag = orbitDrag;
+    orbitDrag = undefined;
+    if (drag && canvas.hasPointerCapture(drag.id)) canvas.releasePointerCapture(drag.id);
+  }
+  function cancelPointerInteraction() {
+    aimPress = null;
+    stopOrbitDrag();
+  }
+  const pointerListeners = new AbortController();
+  const {signal} = pointerListeners;
+  window.addEventListener('pointerup',event=>{
+    if (event.pointerId===orbitDrag?.id) stopOrbitDrag();
+  },{capture:true,signal});
+  window.addEventListener('blur',cancelPointerInteraction,{signal});
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) cancelPointerInteraction();
+  },{signal});
+
   canvas.addEventListener('pointerdown',event=>{
-    aimPress = event.isPrimary && event.button===0 && eligible?.length
-      ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
-    if (!freeOrbitActive() || event.button!==0 || orbitDrag) return;
-    orbitDrag={id:event.pointerId,x:event.clientX,y:event.clientY};
+    if (!event.isPrimary || event.button!==0) return;
+    if (orbitDrag && canvas.hasPointerCapture(orbitDrag.id)) return;
+    stopOrbitDrag();
+    aimPress = eligible?.length ? {id:event.pointerId,x:event.clientX,y:event.clientY} : null;
+    if (!freeOrbitActive()) return;
     canvas.setPointerCapture(event.pointerId);
+    orbitDrag={id:event.pointerId,x:event.clientX,y:event.clientY};
     canvas.focus({preventScroll:true});
   });
   canvas.addEventListener('pointermove',event=>{
     if (event.pointerId===aimPress?.id && Math.hypot(event.clientX-aimPress.x,event.clientY-aimPress.y)>7) aimPress=null;
     if (event.pointerId!==orbitDrag?.id || !freeOrbitActive()) return;
+    if (!(event.buttons & 1)) {
+      cancelPointerInteraction();
+      return;
+    }
     const {x,y}=orbitDrag;
     orbitDrag.x=event.clientX; orbitDrag.y=event.clientY;
     moveOrbit((event.clientX-x)*.006,(event.clientY-y)*.006);
   });
   canvas.addEventListener('pointercancel',event=>{
     if (event.pointerId===aimPress?.id) aimPress=null;
+    if (event.pointerId===orbitDrag?.id) stopOrbitDrag();
   });
-  canvas.addEventListener('lostpointercapture',()=>{ orbitDrag=undefined; });
+  canvas.addEventListener('lostpointercapture',event=>{
+    if (event.pointerId===orbitDrag?.id) cancelPointerInteraction();
+  });
   canvas.addEventListener('click',event=>{
     const press = aimPress;
     aimPress = null;
@@ -2040,6 +2068,7 @@ export function createBattlefield() {
   }
   const onLost = event => {
     event.preventDefault(); lost=true;
+    cancelPointerInteraction();
     mountDraftModels();
     if(host) {host.dataset.mode='flat'; host.dataset.reason='webgl';}
   };
@@ -2052,6 +2081,7 @@ export function createBattlefield() {
   });
   return {
     mount(nextHost, nextConfig) {
+      if (host!==nextHost || nextConfig.camera!=='free') cancelPointerInteraction();
       const sameTable = config?.roomCode && config.roomCode===nextConfig.roomCode && config.theme===nextConfig.theme;
       const sameViewer = sameTable && config.viewerId===nextConfig.viewerId;
       if (!sameViewer || nextConfig.reducedMotion) identityReveals.length = 0;
@@ -2110,6 +2140,8 @@ export function createBattlefield() {
     },
     dispose() {
       disposed=true; observer?.disconnect(); renderer.setAnimationLoop(null);
+      pointerListeners.abort();
+      cancelPointerInteraction();
       renderer.domElement.removeEventListener('webglcontextlost',onLost);
       renderer.domElement.removeEventListener('webglcontextrestored',onRestored);
       draftModels?.dispose();
