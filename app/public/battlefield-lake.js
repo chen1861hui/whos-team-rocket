@@ -219,11 +219,12 @@ function dockSurface(color) {
   return material;
 }
 
-function waterSurface(clock, signal) {
+function waterSurface(clock, signal, bossWake) {
   const material = new THREE.MeshStandardMaterial({color:0xffffff,roughness:.36,metalness:.06});
   material.onBeforeCompile = shader=>{
     shader.uniforms.lakeClock = clock;
     shader.uniforms.lakeSignal = signal;
+    shader.uniforms.lakeBossWake = bossWake;
     useWorldPosition(shader);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>',`
@@ -231,6 +232,7 @@ function waterSurface(clock, signal) {
         ${shorelineShader}
         uniform float lakeClock;
         uniform vec3 lakeSignal;
+        uniform vec4 lakeBossWake;
       `)
       .replace('#include <color_fragment>',`
         #include <color_fragment>
@@ -292,6 +294,17 @@ function waterSurface(clock, signal) {
         float lampTrack = exp(-pow((p.x-1.36 + ripple*.13)*5.3,2.)) *
           smoothstep(.35,1.25,p.y)*(1.-smoothstep(1.7,3.9,p.y));
         color += lakeSignal*lampTrack*smoothstep(.30,.88,ripple)*.14;
+        if (lakeBossWake.z > .01) {
+          vec2 delta = p-lakeBossWake.xy;
+          vec2 heading = vec2(sin(lakeBossWake.w),cos(lakeBossWake.w));
+          vec2 offset = vec2(dot(delta,vec2(heading.y,-heading.x))*.57,dot(delta,heading)*1.20);
+          float wakeDistance = length(offset);
+          float edge = smoothstep(.56,1.13,wakeDistance)*(1.-smoothstep(1.70,2.85,wakeDistance));
+          float chop = lakeNoise(p*vec2(3.8,2.7));
+          float swell = sin(wakeDistance*13.6-lakeClock*3.7+pooled*3.5+chop*.92);
+          float foam = edge*smoothstep(.48,.99,swell)*(.12+.88*smoothstep(.20,.83,chop));
+          color += vec3(.095,.148,.161)*foam*lakeBossWake.z;
+        }
         diffuseColor.rgb *= color;
       `);
   };
@@ -563,6 +576,7 @@ export function createLakeTerrain(scene,onBackdropReady) {
   scene.add(root);
   const clock = {value:0};
   const signal = {value:new THREE.Color()};
+  const bossWake = {value:new THREE.Vector4()};
   const material = (color,options={})=>new THREE.MeshStandardMaterial({color,roughness:.8,...options});
   const place = (geometry,surface,x,y,z,parent=root)=>{
     const mesh = new THREE.Mesh(geometry,surface);
@@ -592,7 +606,7 @@ export function createLakeTerrain(scene,onBackdropReady) {
 
   const backdrop = addOvercastSky(place,onBackdropReady);
   const waterRadius = bankProfile.base+bankProfile.swell+bankProfile.inlet+bankProfile.edge+4;
-  const water = place(new THREE.CircleGeometry(waterRadius,128).rotateX(-Math.PI/2),waterSurface(clock,signal),0,waterLevel,0);
+  const water = place(new THREE.CircleGeometry(waterRadius,128).rotateX(-Math.PI/2),waterSurface(clock,signal,bossWake),0,waterLevel,0);
   water.receiveShadow = true;
   place(buildBank(),forestFloor(),0,0,0).receiveShadow = true;
 
@@ -679,6 +693,7 @@ export function createLakeTerrain(scene,onBackdropReady) {
   const trainerFooting = rockGeometry(127,[[-2.51,-.35],[-1.64,-.68],[-.83,-.53],[.33,-.65],
     [.91,-.17],[.81,.84],[.37,1.23],[-.64,1.45],[-1.78,1.38],[-2.54,1.03],[-2.72,.47]],-.78);
   return {
+    waterLevel,
     transmitterAnchor:lens.getWorldPosition(new THREE.Vector3()),
     freeCameraRadius(position) {
       // Leave room behind the entry dock and keep low orbits inside the wooded banks.
@@ -696,13 +711,14 @@ export function createLakeTerrain(scene,onBackdropReady) {
       fog.near = fogRange.near+fogOffset;
       fog.far = fogRange.far+fogOffset;
     },
-    createSeat(group,top,boss) {
-      if (!boss) {
-        const shelf = place(trainerFooting,darkRock,-.02,0,0,group);
-        shelf.castShadow = shelf.receiveShadow = true;
-      }
+    setBossWake(center,angle,strength) {
+      bossWake.value.set(center.x,center.z,strength,angle);
+    },
+    createSeat(group,top) {
+      const shelf = place(trainerFooting,darkRock,-.02,0,0,group);
+      shelf.castShadow = shelf.receiveShadow = true;
       const stand = place(pokemonStand,rock,0,top,0,group);
-      stand.scale.set(boss ? 1.99 : 1.37,boss ? 1.31 : 1.17,boss ? 1.64 : 1.34);
+      stand.scale.set(1.37,1.17,1.34);
       stand.castShadow = stand.receiveShadow = true;
     },
     setObjective(state) {
