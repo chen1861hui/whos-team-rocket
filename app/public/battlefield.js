@@ -32,6 +32,8 @@ const palettes = {
 
 const trainerRevealColors = {leader:0x89e5ff,gym:0x93f1bf,rocket:0xff745c,challenger:0xffd58a,jenny:0x79baff,joy:0xffaad8};
 const lakeRockTop = .26;
+const lakeBossScale = 1.98;
+const lakeBossDepth = 1.13;
 const pokemonModelVersions = {16:28,17:28,18:28,88:31,92:19,94:25,122:18,143:18,146:23,'351-sun':27,'351-rain':26,172:29,212:29,238:29,239:29,242:29,440:29,446:29,464:29,466:29,158:30,159:30,160:30,173:30,176:30,179:30,180:30,181:30,202:30,233:30,252:30,253:30,254:30,290:30,291:30,292:30,359:30,360:30,462:30,468:30,474:30,570:30,571:30};
 function shorelineLeaves() {
   const positions = [], colors = [];
@@ -207,11 +209,14 @@ export function createBattlefield() {
           part.computeBoundingSphere();
           if (part.boundingBox) part.computeBoundingBox();
         }
-        seatByMesh.set(part,pod.id);
+        seatByMesh.set(part,pod);
       });
     }
-    const [hit] = aimRay.intersectObjects([...seatByMesh.keys()],false);
-    const target = hit && seatByMesh.get(hit.object);
+    const hit = aimRay.intersectObjects([...seatByMesh.keys()],false).find(({object,point})=>{
+      const pod = seatByMesh.get(object);
+      return !pod.swimmingBoss || point.y>=pod.floorY;
+    });
+    const target = hit && seatByMesh.get(hit.object).id;
     if (eligible.includes(target)) config.selectActivePokemon?.(target);
   });
   canvas.addEventListener('wheel',event=>{
@@ -728,7 +733,7 @@ export function createBattlefield() {
         if (!asset) throw Error('No arena model for this Pokémon form');
         const previous = pod.visual;
         const sameForm = previous?.dex === asset.dex;
-        const size = pokemonLevelScale(active.level);
+        const size = pokemonLevelScale(active.level)*(pod.swimmingBoss ? lakeBossScale : 1);
         const next = {model:sameForm ? previous.model : clone(asset.mount),
           dex:asset.dex, family:active.catalogueId, level:active.level, size,labelLift:asset.arenaLabelLift,
           footprint:asset.footprint};
@@ -847,7 +852,7 @@ export function createBattlefield() {
     if (visual.faintGroundScale!==model.scale.x) {
       model.position.y = 0;
       pod.modelSlot.updateMatrixWorld(true);
-      const floor = pod.floorY+.01;
+      const floor = pod.modelY;
       const gap = floor-flyingMotionBounds.setFromObject(model,true).min.y;
       visual.faintGroundOffset = Number.isFinite(gap)
         ? gap<0 ? gap*THREE.MathUtils.smoothstep(progress,.15,.95) : gap
@@ -891,7 +896,7 @@ export function createBattlefield() {
         fallen.position.set(0,0,0);
         if (fallen.visible) poseNativeFaint(pod,fallenVisual,down);
       } else {
-        fallen.position.set(down*.27, down*.44*(1-exit), 0);
+        fallen.position.set(down*.27, down*(pod.swimmingBoss ? -.65 : .44)*(1-exit), 0);
         fallenVisual.rig?.reset();
         fallenVisual.rig?.pose('knockout',down,0,false);
       }
@@ -1162,11 +1167,8 @@ export function createBattlefield() {
       contactMaterial = new THREE.MeshBasicMaterial({map:contactMap,transparent:true,depthWrite:false,toneMapped:false});
     }
     const seatY = .24;
-    const floorY = lakeTerrain ? seatY+lakeRockTop
+    const arenaFloorY = lakeTerrain ? seatY+lakeRockTop
       : (terrain?.floorY ?? radioTerrain?.floorY ?? silphTerrain?.floorY ?? fieldFloorY);
-    const floorOffset = floorY-seatY;
-    const modelBaseY = floorOffset+.01;
-    const markerY = floorOffset+(silph ? .026 : grass ? .015 : .009);
     let trainerIndex = 0;
     layout.forEach(position => {
       const rearShift = silphTerrain && position.slot===layout.length/2 ? 1.45 : 0;
@@ -1174,9 +1176,15 @@ export function createBattlefield() {
       scene.add(group);
       const color=colors[position.index%colors.length];
       const {leader,raidBoss,trainerAvatar} = layouts.get(position.id);
+      const swimmingBoss = Boolean(lakeTerrain && raidBoss);
+      const floorY = swimmingBoss ? lakeTerrain.waterLevel : arenaFloorY;
+      const floorOffset = floorY-seatY;
+      const modelY = floorY+.01-(swimmingBoss ? lakeBossDepth : 0);
+      const modelBaseY = modelY-seatY;
+      const markerY = floorOffset+(silph ? .026 : grass ? .015 : .009);
       let footShadow;
-      if (lakeTerrain) {
-        lakeTerrain.createSeat(group,lakeRockTop,raidBoss);
+      if (lakeTerrain && !swimmingBoss) {
+        lakeTerrain.createSeat(group,lakeRockTop);
       } else if (silphTerrain) {
         footShadow = silphTerrain.createPokemonShadow(group);
       }
@@ -1275,6 +1283,7 @@ export function createBattlefield() {
       flash.castShadow = flash.receiveShadow = false;
       const levelAura = new THREE.Group();
       levelAura.position.copy(modelSlot.position);
+      if (swimmingBoss) levelAura.position.y = floorOffset;
       levelAura.visible = false;
       group.add(levelAura);
       const glow = {transparent:true, depthWrite:false, toneMapped:false};
@@ -1287,9 +1296,9 @@ export function createBattlefield() {
       const sparkGeometry = new THREE.OctahedronGeometry(.10);
       for (let i=0; i<12; i++) levelSparks.add(new THREE.Mesh(sparkGeometry, levelSparkMaterial));
       levelAura.add(levelRing, levelSparks);
-      pods.push({id:position.id, angle:position.angle, position:new THREE.Vector3(group.position.x,floorY+2.15,position.z), spritePosition:group.localToWorld(new THREE.Vector3(0,floorOffset+.16,-.24)), floorY, modelBaseY,
+      pods.push({id:position.id, angle:position.angle, position:new THREE.Vector3(group.position.x,floorY+2.15,position.z), spritePosition:group.localToWorld(new THREE.Vector3(0,floorOffset+.16,-.24)), floorY, modelY, modelBaseY,
         halo, glowRing, footShadow, turnMarker, proxy, modelSlot, ball, flash, levelAura, levelRing, levelSparks, levelSparkMaterial, trainerSlot, trainerShadow, commandDais,
-        raidBoss, rearStation, stationAngle:station?.angle ?? position.angle, stationPosition:station ? trainerParent.position : null});
+        raidBoss, swimmingBoss, rearStation, stationAngle:station?.angle ?? position.angle, stationPosition:station ? trainerParent.position : null});
     });
     battleEffects = createBattleEffects(scene,pods,modelForDex);
   }
@@ -1309,8 +1318,8 @@ export function createBattlefield() {
       const {footprint, size} = pod.visual;
       const sine = Math.sin(pod.angle), cosine = Math.cos(pod.angle);
       const x = pod.position.x-.24*sine, z = pod.position.z-.24*cosine;
-      const floor = pod.floorY+.01;
-      const bottom = floor+footprint.bottom*size, top = floor+footprint.top*size;
+      const bottom = pod.swimmingBoss ? pod.floorY : pod.modelY+footprint.bottom*size;
+      const top = pod.modelY+footprint.top*size;
       const center = point(x,bottom+(top-bottom)*.64,z);
       const body = {left:Infinity,right:-Infinity,top:Infinity,bottom:-Infinity};
       for (const u of [-footprint.halfWidth*size,footprint.halfWidth*size]) {
@@ -1817,9 +1826,12 @@ export function createBattlefield() {
     for(const pod of pods) {
       const active=pod.id===config.turnId;
       const size = pod.visual?.size ?? pokemonLevelScale(pod.modelRequest?.level);
+      const bossTop = pod.swimmingBoss && pod.visual ? pod.modelY+pod.visual.footprint.top*size : null;
       pod.turnMarker.visible=active && !eligible;
-      pod.turnMarker.position.y=pod.modelBaseY+1.83+(size-1)*1.8+(config.reducedMotion?0:Math.sin(time*.002)*.08);
+      const turnMarkerY = bossTop===null ? pod.modelBaseY+1.83+(size-1)*1.8 : bossTop-pod.modelSlot.parent.position.y+.35;
+      pod.turnMarker.position.y=turnMarkerY+(config.reducedMotion?0:Math.sin(time*.002)*.08);
       const isEligible = eligible?.includes(pod.id);
+      if (pod.swimmingBoss) pod.halo.visible = Boolean(active || isEligible || targets.includes(pod.id));
       pod.halo.material.color.setHex(eligible
         ? marked.includes(pod.id) ? 0xffbc4f : eligible.includes(pod.id) ? 0xb5ffe8 : 0x526560
         : targets.includes(pod.id)?0xff8457:active?0xffd459:silphTerrain?0xcfcac4:0x809e94);
@@ -1909,7 +1921,7 @@ export function createBattlefield() {
         if (!recovery) pod.recovery = null;
         if (pod.down && !faintDuration) {
           pod.modelSlot.rotation.z = -pod.down*1.24;
-          pod.modelSlot.position.set(pod.down*.27,pod.modelBaseY+pod.down*.44,-.24);
+          pod.modelSlot.position.set(pod.down*.27,pod.modelBaseY+pod.down*(pod.swimmingBoss ? -.65 : .44),-.24);
         }
       }
       const leveling = pod.change?.kind === 'level-up';
@@ -1995,6 +2007,11 @@ export function createBattlefield() {
       }
       const showingPartner = !pod.visual ||
         (pod.visual.family === pod.modelRequest?.catalogueId && pod.visual.model.visible);
+      if (pod.swimmingBoss) {
+        const center = pod.modelSlot.getWorldPosition(framingPoint);
+        lakeTerrain.setBossWake(center,pod.angle+pod.modelSlot.rotation.y,
+          pod.visual?.model.visible ? 1-(pod.down ?? 0)*.75 : 0);
+      }
       const passive = showingPartner && !knockedOut && pod.passiveTrait;
       const blaze = passive==='blaze';
       battleEffects?.updateSteadyBlaze(pod,blaze,time,config.reducedMotion);
@@ -2013,9 +2030,10 @@ export function createBattlefield() {
       label?.classList.toggle('world-effect-target',targets.includes(pod.id));
       label?.classList.toggle('world-peripheral',camera.aspect<.9 && host.dataset.camera==='target' &&
         !targets.includes(pod.id) && focus?.sourceId!==pod.id && config.viewerId!==pod.id);
-      pod.position.y = pod.floorY+2.15 + (size-1)*1.8 + (leveling ? pod.visual.model.position.y : 0);
+      pod.position.y = (bossTop===null ? pod.floorY+2.15+(size-1)*1.8 : bossTop-.43) +
+        (leveling ? pod.visual.model.position.y : 0);
       const labelAnchor = pod.position.clone();
-      const labelLift = (pod.visual?.labelLift ?? 0)*size;
+      const labelLift = bossTop===null ? (pod.visual?.labelLift ?? 0)*size : .69;
       labelAnchor.y += labelLift;
       if (pod.position.x*camera.position.x+pod.position.z*camera.position.z>nearSilphSeat) {
         // Put the foreground badge beside its station, below the central exhibit's silhouette.
@@ -2051,7 +2069,7 @@ export function createBattlefield() {
       if (isEligible) {
         for (const target of targetLayer?.querySelectorAll(`[data-target-seat="${CSS.escape(pod.id)}"]:not([hidden])`) || []) {
           const point = pod.spritePosition.clone();
-          point.y = target.dataset.targetSlot ? point.y + .65*size : pod.floorY+.03;
+          point.y = target.dataset.targetSlot ? point.y + .65*size : pod.floorY+(pod.swimmingBoss ? .39 : .03);
           project(target,point);
         }
       }
