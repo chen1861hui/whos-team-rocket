@@ -10,44 +10,44 @@ const text = (zh, en) => ({ zh, en });
 export const tourTools = [
   { toolType: 'tour-medicine-power', name: text('好伤药 / 力量强化剂', 'Super Potion / X Attack'), weather: ['intense-sun', 'clear'],
     choices: [
-      { effect: 'tour-heal', name: text('好伤药', 'Super Potion'), description: text('自己的存活后备回复1点。', 'Restore 1 HP to your living reserve.') },
-      { effect: 'tour-power', name: text('力量强化剂', 'X Attack'), description: text('自己出战获得一枚力量强化。', 'Give your active one Power marker.') },
+      { effect: 'tour-heal', name: text('好伤药', 'Super Potion'), description: text('公开自己受伤且存活的后备，使它回复 1 点体力。', 'Reveal your injured living reserve and restore 1 HP to it.') },
+      { effect: 'tour-power', name: text('力量强化剂', 'X Attack'), description: text('让自己的出战获得 1 枚力量强化。已有力量强化时不能选此项。', 'Give your active 1 Power marker if it does not already have one.') },
     ] },
   { toolType: 'tour-gear-dex', name: text('宝可装置 / 宝可梦图鉴', 'Pokégear / Pokédex'), weather: ['rain', 'thunderstorm'],
     choices: [
       { effect: 'tour-gear', name: text('宝可装置', 'Pokégear'), description: text('弃另一张手牌，摸一张。', 'Discard another hand card and draw one.') },
-      { effect: 'tour-dex', name: text('宝可梦图鉴', 'Pokédex'), description: text('私看牌堆顶两张并排序。可公开所选顶牌，回合结束时通过夜间观察摸一张。', 'Privately arrange the top two cards. You may publish the chosen top card to draw one with Night Observation at turn end.') },
+      { effect: 'tour-dex', name: text('宝可梦图鉴', 'Pokédex'), description: text('私看牌堆顶至多两张牌，选择一张放在最上面。出牌阶段，如果所选牌仍在牌堆顶，可用「公开图鉴调查」亮出它，在本回合结束时通过「夜间观察」摸 1 张。', 'Privately look at up to two cards from the top of the deck and choose one to leave on top. During Play, if it is still on top, use Publish Pokédex Survey to reveal it and draw one card at turn end with Night Observation.') },
     ] },
   { toolType: 'tour-switch-incense', name: text('宝可梦交替 / 进化香薰', 'Switch / Evolution Incense'), weather: ['intense-sun', 'rain'],
     choices: [
       { effect: 'tour-switch', name: text('宝可梦交替', 'Switch'), description: text('消耗普通换位，成功后换下者回复1点。', 'Use your ordinary switch; heal the outgoing partner by 1 HP on success.') },
-      { effect: 'tour-incense', name: text('进化香薰', 'Evolution Incense'), description: text('公开后备，结束时将本回合升级机会给它。', 'Reveal your reserve and allocate your end-turn level-up to it.') },
+      { effect: 'tour-incense', name: text('进化香薰', 'Evolution Incense'), description: text('公开自己存活且低于 3 级的后备。结束回合时，可把这次升级机会用在这只后备身上。', 'Reveal your living reserve below Lv. 3. You may give it your level-up when ending this turn.') },
     ] },
   { toolType: 'tour-recycle-berry', name: text('能量回收 / 樱子果', 'Energy Retrieval / Cheri Berry'), weather: ['clear', 'thunderstorm'],
     choices: [
-      { effect: 'tour-recycle', name: text('能量回收', 'Energy Retrieval'), description: text('取回一张同天气的已弃道具。', 'Retrieve a discarded tool with the same weather.') },
-      { effect: 'tour-berry', name: text('樱子果', 'Cheri Berry'), description: text('解除自己出战或后备的麻痹。', 'Cure Paralysis on either of your partners.') },
+      { effect: 'tour-recycle', name: text('能量回收', 'Energy Retrieval'), description: text('从弃牌堆选择一张道具牌加入手牌。所选道具和这张「能量回收／樱子果」的牌面天气须相同。', 'Take one Tool from the discard pile into your hand. Its printed weather must match this Energy Retrieval / Cheri Berry card.') },
+      { effect: 'tour-berry', name: text('樱子果', 'Cheri Berry'), description: text('解除自己一只存活搭档的麻痹。若选择后备，使用时公开它。', 'Cure Paralysis on one of your living partners. Reveal the reserve if you choose it.') },
     ] },
 ];
 export const tourItems = [
   { itemType: 'tour-protect', name: text('守住招式学习器', 'Protect TM'), weather: ['intense-sun', 'clear'],
-    description: text('每个训练家回合一次，防御时判定，晴天视为一次躲闪，失败可继续响应。', 'Once per global turn, judge during defense. Sunny counts as one Dodge; a failed judgment keeps defense open.') },
+    description: text('携带者需要闪避时，可以判定。判定牌为烈日或晴朗时，算一次躲闪。判定失败后仍可打出响应牌。每个训练家回合限发动一次。', 'Once per trainer’s turn, you may judge while the holder is defending. Intense sun or clear counts as one Dodge. Defense continues if the judgment fails.') },
   { itemType: 'tour-scarf', name: text('讲究围巾', 'Choice Scarf'), weather: ['rain', 'thunderstorm'],
-    description: text('指挥招式距离为2；本回合锁定首次使用的指挥招式。', 'Command moves reach distance 2. Lock to the first command move used this global turn.') },
+    description: text('指挥招式的距离上限为 2。本回合第一次发动指挥招式后，只能继续选择同名指挥招式。各招式本身的次数限制照常。', 'Command moves have range 2. After declaring the first command move each turn, only that same command move can be selected. The move’s own use limits still apply.') },
   { itemType: 'tour-eject', name: text('脱出按键', 'Eject Button'), weather: ['intense-sun', 'rain'],
-    description: text('受到招式伤害后，整张招式结束时可弃物换入自己的后备。', 'After taking move damage, discard at whole-move end to switch in your reserve.') },
+    description: text('携带者受到招式伤害并留在出战时，等整张招式结算结束。若有存活后备且仍能交替，可弃掉此物，换入自己的后备。', 'If the holder takes move damage and remains active, wait until the whole move resolves. If a living reserve can switch in, you may discard this item to switch to it.') },
   { itemType: 'tour-red-card', name: text('红牌', 'Red Card'), weather: ['clear', 'thunderstorm'],
-    description: text('受到招式伤害后，整张招式结束时可弃物令原攻击者换入后备。', 'After taking move damage, discard at whole-move end to switch the original attacker to their reserve.') },
+    description: text('携带者受到招式伤害并留在出战时，等整张招式结算结束。若原攻击者仍在出战且可换入存活后备，可弃掉此物，令其换入后备。', 'If the holder takes move damage and remains active, wait until the whole move resolves. If the original attacker is still active and can switch to a living reserve, you may discard this item to make them switch.') },
 ];
 export const tourEvents = {
   'tour-supply': { targeting: 'single', name: text('西尔佛公司的补给', 'Silph Co. Supplies'), weather: ['intense-sun', 'clear'],
     description: text('对自己使用，摸两张。可被急冻鸟对该目标抵消。', 'Target yourself and draw two. Articuno can cancel this effect.') },
   'tour-search': { targeting: 'single', name: text('火箭队搜查', 'Rocket Search'), weather: ['rain', 'thunderstorm'],
-    description: text('获得相邻其他训练家的一张随机手牌。', 'Take one random hand card from another trainer in range.') },
+    description: text('选择距离范围内一名有手牌的其他训练家，随机获得其一张手牌。通常范围是相邻席位，速度强化等无视距离效果可以扩大范围。', 'Choose another trainer in range who has cards in hand and take one at random. Normally only adjacent seats are in range. Effects that ignore distance can extend it.') },
   'tour-clinic': { name: text('宝可梦中心的巡诊', 'Pokémon Center Rounds'), weather: ['intense-sun', 'rain'],
-    description: text('从自己开始依次令每名训练家的原出战回复1点。', 'Starting with you, restore 1 HP to each original active partner.') },
+    description: text('从自己开始，依座次给每位训练家在打出此牌时的出战回复 1 点体力。逐个目标结算，「急冻鸟的庇护」可抵消其中一个目标的回复。', 'Starting with you, restore 1 HP in seat order to each Pokémon that was active when you played this card. Articuno’s Protection can cancel an individual target’s healing.') },
   'tour-gift': { targeting: 'single', name: text('大木博士的赠礼', 'Professor Oak’s Gift'), weather: ['clear', 'thunderstorm'],
-    description: text('给相邻训练家一或两张手牌，给两张则自己的原出战回复1点。', 'Give an adjacent trainer one or two cards. Giving two restores 1 HP to your original active.') },
+    description: text('选择距离范围内一名其他训练家，给其 1 或 2 张手牌。给了 2 张时，你打出此牌时的出战回复 1 点体力。', 'Give one or two hand cards to another trainer in range. If you give two, the Pokémon that was active when you played this card recovers 1 HP.') },
 };
 export function tourCards() {
   return [
@@ -60,12 +60,23 @@ export function tourCards() {
 export const hoennName = text('丰缘天气研究', 'Hoenn Weather Research');
 export const mixedName = text('巡回＋天气研究', 'Tour + Weather Research');
 export const labWeatherByPrint = { 'intense-sun':'sun', clear:null, rain:'rain', thunderstorm:'hail' };
-export const fieldWeathers = {
-  sun: { name: text('大晴天', 'Sunny Day'), itemType: 'heat-rock', icons: ['intense-sun', 'clear'], moveFamily: 'fire' },
-  rain: { name: text('求雨', 'Rain Dance'), itemType: 'damp-rock', icons: ['rain', 'thunderstorm'], moveFamily: 'water' },
-  hail: { name: text('冰雹', 'Hail'), itemType: 'icy-rock', icons: ['clear', 'thunderstorm'], moveFamily: 'ice' },
-  sand: { name: text('沙暴', 'Sandstorm'), itemType: 'smooth-rock', icons: ['intense-sun', 'thunderstorm'], moveFamily: 'stone' },
+export const printedWeatherLabels = {
+  'intense-sun':text('烈日','Intense sun'), clear:text('晴朗','Clear'),
+  rain:text('暴雨','Heavy rain'), thunderstorm:text('雷雨','Thunderstorm'),
 };
+export const fieldWeathers = {
+  sun: { name: text('大晴天', 'Sunny Day'), itemType: 'heat-rock', icons: ['intense-sun', 'clear'], moveFamily: 'fire', ballType:text('火','Fire') },
+  rain: { name: text('求雨', 'Rain Dance'), itemType: 'damp-rock', icons: ['rain', 'thunderstorm'], moveFamily: 'water', ballType:text('水','Water') },
+  hail: { name: text('冰雹', 'Hail'), itemType: 'icy-rock', icons: ['clear', 'thunderstorm'], moveFamily: 'ice', ballType:text('冰','Ice') },
+  sand: { name: text('沙暴', 'Sandstorm'), itemType: 'smooth-rock', icons: ['intense-sun', 'thunderstorm'], moveFamily: 'stone', ballType:text('岩石','Rock') },
+};
+export const weatherBallFieldRules = Object.fromEntries(Object.entries(fieldWeathers).map(([kind,{icons,ballType}])=>[kind,text(
+  `气象球为${ballType.zh}属性，弃 1 张${icons.map(icon=>printedWeatherLabels[icon].zh).join('或')}牌。`,
+  `Weather Ball is ${ballType.en}-type. Discard one ${icons.map(icon=>printedWeatherLabels[icon].en).join(' or ')} card.`,
+)]));
+export const sandDamageRule = text(
+  '每位训练家回合结束时，其出战受到 1 点天气伤害。具有岩石、地面或钢属性的宝可梦免疫。',
+  'At each trainer’s turn end, their active takes 1 weather damage. Rock, Ground and Steel Pokémon are immune.');
 export const hoennTools = [
   { toolType: 'hoenn-berry-umbrella', name: text('木子果 / 万能伞', 'Lum Berry / Utility Umbrella'),
     weather: ['intense-sun', 'clear', 'rain', 'thunderstorm'],
@@ -83,7 +94,7 @@ export const lightClay = {
 export const coordinatedCommand = {
   kind:'command', variant:'coordinated-command', name:text('接招吧！·合力指挥','Take this! · Coordinated Command'),
   weather:['clear','thunderstorm'],
-  description:text('可当普通指挥使用。发动伤害招式时，可另弃两张不同天气手牌，增加一个合法目标。','Use as a regular command. When declaring a damaging command move, you may discard two other cards of different weather for one extra legal target.'),
+  description:text('可当普通「接招吧！」使用。声明伤害型指挥招式时，可额外弃置两张手牌。这两张牌的牌面天气须不同。支付后，本次招式增加一个合法目标。','Use as a regular Take this! When declaring a damaging command move, you may discard two other hand cards whose printed weather differs from each other. Then choose one extra legal target.'),
 };
 export const emergencyRetreat = {
   kind:'dodge', variant:'emergency-retreat', name:text('快躲开！·紧急撤退','Dodge! · Emergency Retreat'),
@@ -117,24 +128,30 @@ export const hoennDelayedEvents = {
 export const futureSightEvent = {
   response: true, name: text('沙奈朵的预知未来', 'Gardevoir’s Future Sight'),
   weather: ['intense-sun', 'clear', 'rain', 'thunderstorm'],
-  description: text('日照等改判后、判定生效前打出。另弃一张与当前判定同天气的手牌，将判定牌置底，再翻一张。每次判定限成功一次。', 'After Drought and before the judgment resolves, play this and discard a different card that matches the revealed weather. Put the revealed card on the bottom and reveal a new one. Once per judgment.'),
+  description: text('在判定牌已翻开、结果尚未生效时响应。先结算「日照」等改判。再打出本牌并额外弃 1 张手牌，其牌面天气须与当前判定牌相同。将判定牌放到牌堆底，重新翻判，每次判定限成功改判一次。', 'After Drought and before the judgment resolves, play this card and discard another hand card whose printed weather matches the current judgment card. Put the judgment card on the bottom and reveal a new one. This can succeed once per judgment.'),
 };
 export const airLockEvent = {
   response: true, name: text('烈空坐的气闸', 'Rayquaza’s Air Lock'), weather: ['intense-sun', 'rain'],
   description: text('自己的出战被天气强化的气象球命中后、伤害结算前可打出，抵消此次天气增加的 1 点伤害。', 'Play after a weather-boosted Weather Ball hits your active, before damage. Cancel its +1 weather bonus.'),
 };
+function fieldEvent(kind, extra) {
+  const {name,icons,itemType,ballType} = fieldWeathers[kind];
+  const rock = hoennItems.find(item=>item.itemType===itemType).name;
+  const ball = weatherBallFieldRules[kind];
+  const observation = kind==='sand' ? text('符合条件的岩石或地面','eligible Rock or Ground') : ballType;
+  return {field:kind,targeting:'single',name,weather:icons,description:text(
+    `对自己使用。将场上天气设为${name.zh}，持续一轮。结算时你的出战有效携带${rock.zh}，则持续两轮。可被「急冻鸟的庇护」抵消。\n\n${extra.zh}阴晴不定生效时，${ball.zh}基础伤害为 2 点。\n\n用对应牌面天气的牌发动${observation.zh}属性伤害招式后，可进行气象观测。`,
+    `Target yourself to set ${name.en} for one round, or two if your active has an effective ${rock.en}. Articuno’s Protection can cancel this event.\n\n${extra.en} With Forecast active, Weather Ball has 2 base damage. ${ball.en}\n\nUsing a card of either listed weather to pay for a damaging ${observation.en} move enables Weather Observation.`,
+  )};
+}
 export const hoennEvents = {
   'hoenn-air-lock': airLockEvent,
   ...hoennDelayedEvents,
   'hoenn-future-sight': futureSightEvent,
-  'hoenn-sun': { field: 'sun', targeting: 'single', name: fieldWeathers.sun.name, weather: fieldWeathers.sun.icons,
-    description: text('对自己使用，设置全场大晴天一轮。可被急冻鸟抵消。', 'Target yourself to set sunny field weather for one round. Articuno can cancel it.') },
-  'hoenn-rain': { field: 'rain', targeting: 'single', name: fieldWeathers.rain.name, weather: fieldWeathers.rain.icons,
-    description: text('对自己使用，设置全场降雨一轮。可被急冻鸟抵消。', 'Target yourself to set rainy field weather for one round. Articuno can cancel it.') },
-  'hoenn-sand': { field: 'sand', targeting: 'single', name: fieldWeathers.sand.name, weather: fieldWeathers.sand.icons,
-    description: text('建立一轮沙暴。每个训练家回合结束时，岩石、地面、钢属性以外的出战搭档受 1 点伤害。以烈日或雷雨牌支付岩石或地面系伤害招式后可气象观测。', 'Set Sandstorm for one round. At each trainer’s turn end, their active takes 1 damage unless it is Rock, Ground or Steel. Damaging Rock or Ground moves paid with Intense Sun or Thunderstorm enable Weather Observation.') },
-  'hoenn-hail': { field: 'hail', targeting: 'single', name: fieldWeathers.hail.name, weather: fieldWeathers.hail.icons,
-    description: text('对自己使用，设置全场冰雹一轮。以晴朗或雷雨手牌发动冰系伤害招式后，可进行气象观测。可被急冻鸟抵消。', 'Set hail field weather for one round. A damaging Ice move paid with Clear or Thunderstorm enables Weather Observation. Articuno can cancel Hail.') },
+  'hoenn-sun': fieldEvent('sun',text('可使飘浮泡泡变为太阳形态。','Castform can take its Sunny Form.')),
+  'hoenn-rain': fieldEvent('rain',text('可使飘浮泡泡变为雨水形态。','Castform can take its Rainy Form.')),
+  'hoenn-sand': fieldEvent('sand',sandDamageRule),
+  'hoenn-hail': fieldEvent('hail',text('可使飘浮泡泡变为雪云形态。','Castform can take its Snowy Form.')),
 };
 export function expansionCards(selection) {
   const cards = hasPack(selection, TOUR_PACK) ? tourCards() : [];
@@ -186,7 +203,10 @@ const castform = {
   moves: level => [
     move('撞击', 'Tackle', level === 1 ? 1 : 2),
     { ...move('气象球', 'Weather Ball', 1, 'hoenn-weather-ball', weather([...fieldWeathers.sun.icons, ...fieldWeathers.rain.icons])),
-      effectText: text('无适用天气时造成1点伤害。场上天气使气象球改为对应属性，支付对应天气牌并造成2点伤害。', 'Deal 1 damage with no applicable weather. Field weather changes the move’s type, requires matching payment and raises its damage to 2.') },
+      effectText: text(
+        `常态为一般属性，弃任意 1 张有天气标记的手牌，基础伤害 1 点。阴晴不定生效且场上有天气时，基础伤害变为 2 点，属性与费用如下。${Object.entries(weatherBallFieldRules).map(([kind,rule])=>`${fieldWeathers[kind].name.zh}中，${rule.zh}`).join('')}`,
+        `Normally, discard any one hand card with printed weather to deal 1 base damage as a Normal-type move. With Forecast active and field weather in play, base damage becomes 2. ${Object.entries(weatherBallFieldRules).map(([kind,rule])=>`${fieldWeathers[kind].name.en} — ${rule.en}`).join(' ')}`,
+      ) },
   ],
 };
 const ralts = {

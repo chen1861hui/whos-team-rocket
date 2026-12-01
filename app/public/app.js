@@ -6,7 +6,7 @@ import {pokemonTypes, typeIconPath} from './pokemon-types.js';
 import {civilianProfiles} from './trainer-profiles.js';
 import {createGameAudio, musicTracks} from './game-audio.js';
 import {roleName,statusName,weatherLabel,attackDialog,moveChoiceDialog,eventDialog,toolDialog,toolChoiceEnabled,vitalSpiritDialog,downloadDialog,giftCardsDialog,equipItemDialog,lightBallDialog,analyticDialog,recklessDialog,decisionPanel,resultPanel} from './combat-ui.js';
-import {buildRulebook} from './rulebook.js';
+import {buildRulebook, buildWeatherGuide} from './rulebook.js';
 import {pokedexForm} from './pokedex.js';
 import {trainerProfessions, trainerProfessionIds} from './trainer-professions.js';
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -81,6 +81,8 @@ const strings = {
   autoDraw:['Auto draw','自动摸牌'],
   autoJudgment:['Auto reveal judgments','自动翻开判定牌'],
   weatherLab:['Weather Institute','丰缘天气研究所'], labForecast:['Round forecast','本轮预报'],
+  printedWeather:['Printed weather','牌面天气'], fieldWeather:['Field weather','场上天气'],
+  weatherHelp:['Weather guide','天气说明'], normalWeather:['Normal','常态'], backToCard:['Back to card','返回卡牌'],
   automationHelp:['Auto draw handles ordinary turn draws and waits when a draw ability is available. Auto reveal flips the judgment card immediately. Abilities that can replace a judgment still get a response.','自动摸牌处理回合摸牌，有可用的摸牌特性时等待选择。自动判定会立即翻开判定牌，能替换判定的特性仍可响应。'],
   combatPick:['Draw five Pokémon, then choose your active and reserve partners. The Gym Leader starts active at Lv.2; other trainers and all reserves at Lv.1.','摸取五张宝可梦后，选择出场与备战搭档。馆主出场为2级，其他训练家及所有备战为1级。'],
   combatPickTitle:['Five Pokémon. Choose two.','五个候选，选择两只。'],
@@ -468,9 +470,13 @@ function shell() {
   root.append(el('footer', { class: 'footer' }, el('span', {}, t(home ? 'brand' : 'edition')), el('span', {}, t(home ? 'homeEdition' : 'assetCopy'))));
   const dialog = el('dialog', { id: 'info-dialog', class: 'info-dialog' });
   dialog.addEventListener('cancel',event=>{
-    if (!dialogKind?.startsWith('dex:')) return;
-    event.preventDefault();
-    returnToPokedex();
+    if (dialogKind?.startsWith('dex:')) {
+      event.preventDefault();
+      returnToPokedex();
+    } else if (dialogKind?.startsWith('card-weather:')) {
+      event.preventDefault();
+      returnToCardFromWeather();
+    }
   });
   dialog.addEventListener('close',event=>{
     if (event.currentTarget !== $('#info-dialog') || event.currentTarget.open) return;
@@ -557,7 +563,7 @@ function render() {
   const dialogStillAvailable = activeDialog &&
     (activeDialog !== 'lobby-settings' || view?.status === 'lobby') &&
     (!activeDialog.startsWith('entry:') || root.classList.contains('landing-page')) &&
-    (!activeDialog.startsWith('hand-card:') || handCardForDialog(activeDialog));
+    (!/^(hand-card|card-weather):/.test(activeDialog) || handCardForDialog(activeDialog));
   if (dialogStillAvailable) {
     openDialog(activeDialog);
   } else if (activeDialog) {
@@ -1693,10 +1699,15 @@ function renderBattleRoom() {
   const menu=el('details',{id:'match-menu',class:'battle-menu'},el('summary',{},t('arenaMenu')),el('div',{class:'battle-menu-body'},!view.self.spectator?trainerTray():null,crewPanel(),logPanel(),recoveryPanel(),isOwner()?controlPanel():null));
   const field = view.fieldWeather;
   const lab = view.scenario?.weatherLab;
-  const weatherBadge = field ? el('span', { class:'field-weather', 'data-field-weather':field.kind, role:'status' },
-    localized(fieldWeathers[field.kind].name), ' · ',
-    field.source==='weather-lab' ? t('labForecast') : battleText([`${field.turnsRemaining} turns left`,`剩 ${field.turnsRemaining} 回合`]))
-    : lab ? el('span',{class:'field-weather',role:'status'},t('weatherLab'), ' · ', battleText([`Round ${lab.round}`,`第 ${lab.round} 轮`])) : null;
+  const weatherName=field ? localized(fieldWeathers[field.kind].name) : t('normalWeather');
+  const weatherBadge = hasPack(view.settings.contentPack,HOENN_PACK) ? el('button',{
+    type:'button',id:'open-weather-guide',class:'field-weather','data-field-weather':field?.kind,
+    'aria-haspopup':'dialog','aria-label':`${t('weatherHelp')} · ${weatherName}`,
+    title:t('weatherHelp'),onclick:()=>openSystemDialog('weather-help','open-weather-guide'),
+  }, weatherName, ' · ', field ? (field.source==='weather-lab' ? t('labForecast')
+    : battleText([`${field.turnsRemaining} turns left`,`剩 ${field.turnsRemaining} 回合`]))
+    : lab ? battleText([`Round ${lab.round}`,`第 ${lab.round} 轮`]) : t('fieldWeather'),
+    el('span',{'aria-hidden':'true'},' ⓘ')) : null;
   const ribbon=el('header',{class:'match-ribbon'},
     el('div',{class:'venue-mark','aria-hidden':'true'},gymTypeIcon(theme)),
     el('div',{class:'venue-name'},el('h1',{},t(view.scenario?.viridian?'viridianGym':theme)),el('small',{},`${t('room')} ${view.code}${connected?'':` · ${t('reconnecting')}`}`)),
@@ -1719,7 +1730,8 @@ function renderBattleRoom() {
   const rail=el('aside',{class:'match-rail match-progress'},
     el('div',{class:`turn-console ${canRespond?'response-console':myTurn()?'active-console':''}`},
       theme==='water'?el('span',{class:'coastal-round'},`${t('round')} ${view.turn?.number ?? '—'}`):null,
-      el('h2',{role:'status'},headline),phaseStrip()),scenarioObjective(),radioScoreboard(),viridianStatus());
+      el('h2',{role:'status'},headline),el('div',{class:'arena-judgment-slot'}),phaseStrip()),
+    scenarioObjective(),radioScoreboard(),viridianStatus());
   stage.append(ribbon,rail);
   if (theme==='water') stage.append(el('div',{class:'coastal-cue',hidden:true,'aria-hidden':'true','data-resting-cue':pending?headline:''}));
   main.append(stage);
@@ -1896,7 +1908,8 @@ function moveCostText(move) {
   if(move.condition?.kind==='command')return t('commandCost');
   if (move.condition?.kind === 'weather-card' && move.condition.weatherIconsInCondition?.length) {
     const allowed = move.condition.weatherIconsInCondition.map(weather => weatherLabel(weather, language)).join(' / ');
-    return language === 'zh' ? `弃置 1 张对应天气的手牌（${allowed}）` : `Discard 1 hand card with matching weather (${allowed})`;
+    const cost = language==='zh' ? `弃置 1 张对应牌面天气的手牌（${allowed}）` : `Discard one hand card with matching printed weather (${allowed})`;
+    return move.effectKind==='hoenn-weather-ball' ? `${battleText(['Normal conditions','常态费用'])} · ${cost}` : cost;
   }
   return language==='zh'?'招式条件待复核':'Move condition pending review';
 }
@@ -1991,27 +2004,44 @@ function returnToPokedex() {
   document.getElementById(`dex-card-${dexFocus}`)?.focus({preventScroll:true});
 }
 
+function guideSection(section) {
+  return el('section',{class:'flow-stage','data-stage':section.id},
+    el('h3',{},localized(section.title)),section.copy ? el('p',{},localized(section.copy)) : null,
+    section.steps ? el('ul',{class:'flow-steps'},section.steps.map(([title,description])=>
+      el('li',{},el('strong',{},localized(title)),el('p',{},localized(description))))) : null);
+}
 function rulebookView() {
-  const settings = view?.settings;
   const seats = view ? seated() : [];
-  const book = buildRulebook(settings,{
-    seatCount:seats.length,
-    deckCardCount:view?.scenario?.deckCardCount,
+  const book = buildRulebook(view?.settings,{
     practiceDuel:view?.scenario?.practiceDuel || (seats.length===2 && seats.filter(player=>player.ai).length===1),
   });
   return el('div',{'data-rule-mode':book.mode},
-    el('div',{class:'flow-book-context'},
-      el('p',{},t('matchMode')),el('strong',{},localized(book.modeName)),
-      el('span',{},localized(book.packName),` · ${book.cards} ${t('cards')}`)),
-    el('ol',{class:'game-flow'},book.sections.map((stage,index)=>el('li',{'data-stage':stage.id},
-      el('span',{class:'flow-index','aria-hidden':'true'},String(index+1)),
-      el('section',{class:'flow-stage'},el('h3',{},localized(stage.title)),stage.copy?el('p',{},localized(stage.copy)):null,
-        stage.steps?el('ul',{class:'flow-steps'},stage.steps.map(([title,description])=>
-          el('li',{},el('strong',{},localized(title)),el('p',{},localized(description))))):null)))));
+    el('div',{class:'flow-book-context'},el('strong',{},localized(book.modeName))),
+    el('ol',{class:'game-flow'},book.sections.map((stage,index)=>el('li',{},
+      el('span',{class:'flow-index','aria-hidden':'true'},String(index+1)),guideSection(stage)))));
+}
+function returnToCardFromWeather() {
+  const card=handCardForDialog(dialogKind);
+  if (!card) { $('#info-dialog').close(); return; }
+  openDialog(`hand-card:${card.id}`);
+  $('#card-weather-link')?.focus({preventScroll:true});
+}
+function openWeatherDialog(dialog,fromCard) {
+  const close=button('close',()=>dialog.close(),'button subtle small',false,{id:'close-info-dialog'});
+  const back=fromCard ? button('backToCard',returnToCardFromWeather,'button subtle small',false,{id:'weather-back'}) : null;
+  dialog.className='info-dialog flow-dialog';
+  dialog.setAttribute('aria-labelledby','info-dialog-title');
+  dialog.replaceChildren(
+    el('div',{class:'dialog-heading'},el('h2',{id:'info-dialog-title'},t('weatherHelp')),
+      el('div',{class:'info-dialog-actions'},back,close)),
+    el('div',{class:'weather-guide'},buildWeatherGuide(view?.settings).map(guideSection)));
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop=0;
+  (back || close).focus({preventScroll:true});
 }
 
 function handCardForDialog(kind) {
-  return view?.status==='playing' ? view.self.hand.find(card=>card.id===kind.slice('hand-card:'.length)) : undefined;
+  return view?.status==='playing' ? view.self.hand.find(card=>card.id===kind.split(':',2)[1]) : undefined;
 }
 function openHandCardDialog(dialog,card) {
   const face = playCardFace(card,language);
@@ -2021,16 +2051,20 @@ function openHandCardDialog(dialog,card) {
   const equipment = battle?.equipItems.find(item=>item.itemType===card.itemType);
   const effect = event?.description ?? equipment?.description;
   const close = button('close',()=>dialog.close(),'button secondary small',false,{id:'close-info-dialog'});
-  const summary = [face.category,card.weather && weatherLabel(card.weather,language)].filter(Boolean).join(' · ');
+  const summary=el('div',{class:'hand-card-context'},face.category ? el('span',{},face.category) : null,
+    card.weather ? el('button',{type:'button',id:'card-weather-link',class:'card-weather-link',
+      'aria-haspopup':'dialog',title:t('weatherHelp'),onclick:()=>openDialog(`card-weather:${card.id}`)},
+      `${t('printedWeather')} ${weatherLabel(card.weather,language)}`) : null);
   dialog.className = 'info-dialog hand-card-dialog';
   dialog.setAttribute('aria-labelledby','info-dialog-title');
   dialog.replaceChildren(
     el('div',{class:'dialog-heading'},el('h2',{id:'info-dialog-title'},localized(card.name)),close),
-    summary ? el('p',{class:'hand-card-context'},summary) : null,
-    tool?.choices.length
-      ? el('div',{class:'hand-card-rules'},tool.choices.map(choice=>el('section',{},
-        el('h3',{},localized(choice.name)),el('p',{},localized(choice.description)))))
-      : el('div',{class:'hand-card-rules'},el('p',{},effect ? localized(effect) : face.brief)));
+    summary,
+    el('div',{class:'hand-card-rules'},
+      face.usage ? el('p',{class:'hand-card-usage'},face.usage) : null,
+      tool?.choices.length ? tool.choices.map(choice=>el('section',{},
+        el('h3',{},localized(choice.name)),el('p',{},localized(choice.description))))
+        : el('p',{},effect ? localized(effect) : face.detail)));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   close.focus({preventScroll:true});
@@ -2039,6 +2073,10 @@ function openHandCardDialog(dialog,card) {
 function openDialog(kind) {
   const dialog = $('#info-dialog');
   dialogKind = kind;
+  if (kind==='weather-help' || kind.startsWith('card-weather:')) {
+    openWeatherDialog(dialog,kind.startsWith('card-weather:'));
+    return;
+  }
   if (kind.startsWith('hand-card:')) {
     const card = handCardForDialog(kind);
     if (card) openHandCardDialog(dialog,card);
@@ -2125,27 +2163,30 @@ function motionAllowed() {
 }
 const judgmentIcons = {'intense-sun':'☀',clear:'☀',rain:'☂',thunderstorm:'ϟ'};
 function renderArenaJudgment(stage) {
-  if (!stage) return;
-  const pending = view?.pendingBattle?.judgmentCard;
-  const card = pending || arenaJudgment?.card;
-  stage.querySelector('.arena-judgment-reveal')?.remove();
-  if (!judgmentIcons[card?.weather]) return;
+  const slot = stage?.querySelector('.arena-judgment-slot');
+  if (!slot) return;
+  const card = view?.pendingBattle?.judgmentCard || arenaJudgment?.card;
+  if (!judgmentIcons[card?.weather]) {
+    slot.replaceChildren();
+    return;
+  }
   const art = playCardFace(card,language).art;
   const face = el('div',{class:'arena-judgment-flipper'},
     el('div',{class:'arena-judgment-back','aria-hidden':'true'},'◉'),
     el('div',{class:'arena-judgment-front','data-result':card.weather},
-      el('small',{},t('judgmentFace')),
       el('div',{class:'arena-judgment-art','aria-hidden':'true'},art.length ?
         art.map(file=>el('img',{src:`/play-card-art/${file}`,alt:''})) : '◈'),
-      card.name ? el('strong',{},localized(card.name)) : null,
-      el('span',{class:'arena-judgment-result'},el('span',{'aria-hidden':'true'},judgmentIcons[card.weather]),
-        weatherLabel(card.weather,language))));
+      el('div',{class:'arena-judgment-copy'},
+        el('span',{class:'arena-judgment-result'},
+          el('small',{},t('judgmentFace')),
+          el('strong',{},el('span',{'aria-hidden':'true'},judgmentIcons[card.weather]),' ',weatherLabel(card.weather,language))),
+        card.name ? el('span',{class:'arena-judgment-card-name'},localized(card.name)) : null)));
   const age = arenaJudgment ? performance.now()-arenaJudgment.started : Infinity;
   if (age<480 && motionAllowed()) {
     face.dataset.flip = 'true';
     face.style.setProperty('--judgment-delay',`-${age}ms`);
   }
-  stage.append(el('div',{class:'arena-judgment-reveal',role:'status','aria-atomic':'true'},face));
+  slot.replaceChildren(el('div',{class:'arena-judgment-reveal',role:'status','aria-atomic':'true'},face));
 }
 function advanceArenaJudgment() {
   const card = arenaJudgmentQueue.shift();

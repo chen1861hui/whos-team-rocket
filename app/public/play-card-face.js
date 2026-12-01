@@ -8,6 +8,32 @@ const commands = {
 for (const [card,art] of [[coordinatedCommand,'coordinated-command'],[emergencyRetreat,'emergency-retreat']]) {
   commands[card.variant] = [art,card.description.en,card.description.zh];
 }
+const detailedRules = {
+  command: [
+    'During Play, use this card to pay for one of your active Pokémon’s command moves. That move supplies the targets, damage and effects. You can also play this card when an effect specifically asks you to respond with Take this!',
+    '出牌阶段可用这张牌发动自己出战的一项指挥招式。目标、伤害和效果按所选招式结算。其他效果要求用「接招吧！」响应时，也可打出此牌。',
+  ],
+  dodge: [
+    'Play when an attack or effect asks you for Dodge! It usually cancels the current settlement against your Pokémon. Some effects require two Dodges or reduce damage instead. Follow the response prompt.',
+    '在招式或事件要求你打出「快躲开！」时响应。通常抵消当前对自己宝可梦的一次结算。部分效果需要两次躲闪，或将闪避改为减伤，以响应窗口提示为准。',
+  ],
+  'articuno-protection': [
+    'Play in the protection window to cancel one event’s effect on the current target or clear a status just applied to that target. For Berry Harvest, another Articuno’s Protection may counter the previous one before the target’s effect resolves.',
+    '在「急冻鸟的庇护」响应窗口打出，抵消事件对当前一个目标的效果，或解除该目标刚获得的特殊状态。树果大丰收结算时，可以用另一张庇护反制上一张。',
+  ],
+};
+const toolUsage = [
+  'During Play, choose one effect. Using it spends the entire card.',
+  '出牌阶段从两项效果中选一项，使用会消耗整张牌。',
+];
+const eventUsage = [
+  'Play this card during your Play phase.',
+  '在自己的出牌阶段使用此牌。',
+];
+const itemUsage = [
+  'During Play, equip this to your active or reserve partner. Replace any previous item. Its effect applies while the holder is active.',
+  '出牌阶段给自己的出战或后备携带。原持有物进入弃牌堆，携带者在出战时才会生效。',
+];
 const tools = {
   'potion-full-heal': [['potion', 'full-heal'], 'Heal 2 HP or cure status.', '回复 2 点体力，或解除特殊状态。'],
   'potion-revive': [['potion', 'revive'], 'Heal 2 HP or revive at 2 HP.', '回复 2 点体力，或以 2 点体力复活。'],
@@ -71,13 +97,19 @@ const categoryNames = {
 };
 
 export function playCardFace(card, language) {
+  const responseEvent = card.eventType==='articuno-protection'||hoennEvents[card.eventType]?.response;
   const labels = hoennDelayedEvents[card.eventType] ? ['Delayed event', '延时事件']
-    : hoennEvents[card.eventType]?.response ? ['Response event', '响应事件'] : categoryNames[card.kind];
+    : responseEvent ? ['Response event', '响应事件'] : categoryNames[card.kind];
   const face = card.kind === 'tool' ? tools[card.toolType]
     : card.kind === 'event' ? events[card.eventType]
     : card.kind === 'held-item' ? items[card.itemType]
     : commands[card.variant] || commands[card.kind];
   if (!face) return {art:[], category:labels?.[language === 'zh' ? 1 : 0]};
   const [art, english, chinese] = face;
-  return {art:artFiles(art), category:labels[language === 'zh' ? 1 : 0], brief:language === 'zh' ? chinese : english};
+  const index = language==='zh' ? 1 : 0;
+  const brief = index ? chinese : english;
+  const detail = detailedRules[card.variant ?? card.eventType ?? card.kind]?.[index] ?? brief;
+  const usage = (card.kind==='tool' ? toolUsage : card.kind==='held-item' ? itemUsage
+    : card.kind==='event'&&!responseEvent ? eventUsage : null)?.[index];
+  return {art:artFiles(art), category:labels[index], brief, detail, usage};
 }

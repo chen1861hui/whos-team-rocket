@@ -486,14 +486,14 @@ const heldItemDescriptions={
   'rocky-helmet':{zh:'出场宝可梦受到伤害后，对伤害来源造成1点伤害。',en:'After the active holder receives damage, it deals 1 damage to the source.'},
   leftovers:{zh:'你的回合结束时，出场宝可梦回复1点体力。',en:'At the end of your turn, the active holder recovers 1 HP.'},
   'poison-barb':{zh:'出场宝可梦受到伤害后，令伤害来源陷入中毒。',en:'After the active holder receives damage, the Pokémon that dealt it becomes Poisoned.'},
-  'bright-powder':{zh:'需要使用快躲开！时，可以判定。晴天视为使用一张快躲开！',en:'When asked to use Dodge!, you may judge. Intense sun or clear counts as one Dodge.'},
+  'bright-powder':{zh:'携带者需要闪避时，可以判定。判定牌为烈日或晴朗时，算一次躲闪。判定失败后仍可继续响应。',en:'When the holder needs to Dodge, you may judge. Intense sun or clear counts as one Dodge. You may still respond if the judgment fails.'},
   'kings-rock':{zh:'携带者的招式造成伤害后，令目标陷入畏缩。',en:'After the holder damages a target with a move, the target Flinches.'},
   'flame-orb':{zh:'携带者造成伤害后，进行判定。烈日或晴朗使目标陷入灼伤。',en:'After the holder deals damage, judge. Intense sun or clear Burns the target.'},
   'life-orb':{zh:'携带者造成伤害时，可以令伤害加1。该次伤害结算结束后，携带者失去1点体力。',en:'When the holder deals damage, you may add 1 damage. After that settlement, the holder loses 1 HP.'},
-  'blunder-policy':{zh:'携带者的招式被躲闪抵消时，可以弃置两张手牌，使本次结算继续生效。',en:'When a Dodge cancels the holder’s move, you may discard two hand cards to resolve that settlement anyway.'},
+  'blunder-policy':{zh:'携带者的招式结算被完全闪避时，可弃 2 张手牌，让这一次结算继续。继续按正常流程计算伤害和效果。',en:'When a Dodge fully cancels the holder’s current move settlement, you may discard two hand cards to resume that settlement. Apply its normal damage and effects.'},
   'muscle-band':{zh:'可以将两张手牌当一张接招吧！使用。',en:'You may use two hand cards as one Take this! command.'},
-  'light-ball':{zh:'出牌阶段可以弃置此持有物，令一只宝可梦陷入麻痹。',en:'During Play, discard this item to Paralyze one Pokémon.'},
-  'quick-claw':{zh:'使用牌及招式无距离限制。其他训练家的回合开始时，可以对其出战宝可梦使用一张晴天接招吧！',en:'Your cards and the holder’s moves ignore distance. At another trainer’s turn start, you may use a sunny command against their active Pokémon.'},
+  'light-ball':{zh:'出牌阶段可弃置此持有物，选择场上任意一只存活的出战宝可梦，尝试使其麻痹。',en:'During Play, discard this item to try to Paralyze any living active Pokémon.'},
+  'quick-claw':{zh:'你使用卡牌和招式时无视距离。其他训练家的回合开始时，可打出一张牌面为烈日或晴朗的「接招吧！」，对其出战发动指挥招式。',en:'Your cards and the holder’s moves ignore distance. At another trainer’s turn start, play an intense sun or clear Take this! to use a command move against their active.'},
 };
 const reviewedItem=card=>card?.kind==='held-item'&&Object.hasOwn(heldItemDescriptions,card.itemType);
 const equipItems=player=>[...new Set(player.hand.filter(reviewedItem).map(card=>card.itemType))]
@@ -1224,7 +1224,7 @@ const isPotionCard=card=>card?.kind==='tool'&&['potion-full-heal','potion-revive
 const rescueOwnerOnly=room=>[room.resolution,...(room.resolutionStack||[])].some(resolution=>resolution?.effectKind==='fainting-owner-potion-only');
 // A fainting active still has its trait until formal defeat; reserves do not.
 const hasHealer=(room,owner)=>Boolean(owner&&!owner.eliminated&&owner.active?.catalogueId==='chansey'&&battleTraitsEffective(room,owner.active));
-const potionChoice={effect:'potion',name:{zh:'伤药',en:'Potion'},description:{zh:'出牌阶段令一只已受伤的出战或备战宝可梦回复2点体力；昏厥结算中可救援目标并回复2点体力。',en:'During Play, restore 2 HP to an injured active or reserve Pokémon; during fainting settlement, restore 2 HP to that target.'}};
+const potionChoice={effect:'potion',name:{zh:'伤药',en:'Potion'},description:{zh:'出牌阶段，选择一只受伤且存活的出战或后备，使它回复 2 点体力。其他训练家的后备须已公开。也可在允许使用伤药的救援窗口为昏厥目标回复 2 点。',en:'During Play, restore 2 HP to a living injured active or reserve. Another trainer’s reserve must already be revealed. During a rescue window that permits Potion, restore 2 HP to the fainted target.'}};
 const reinforcementNames={power:{zh:'力量强化',en:'Power Boost'},defense:{zh:'防御强化',en:'Defense Boost'},speed:{zh:'速度强化',en:'Speed Boost'}};
 function reinforcementChoice(effect) {
   const name=reinforcementNames[effect];
@@ -1243,7 +1243,7 @@ const splitTools=[
   ...hoennTools,
   {toolType:'potion-full-heal',choices:[
     potionChoice,
-    {effect:'full-heal',name:{zh:'万灵药',en:'Full Heal'},description:{zh:'在你的出牌阶段，对一只处于特殊状态的出战或备战宝可梦使用，恢复其特殊状态。',en:'During your Play phase, cure one active or reserve Pokémon’s special status.'}},
+    {effect:'full-heal',name:{zh:'万灵药',en:'Full Heal'},description:{zh:'选择一只存活且处于特殊状态的出战或后备，解除其特殊状态。其他训练家的后备须已公开。',en:'Choose a living active or reserve Pokémon with a special status and cure it. Another trainer’s reserve must already be revealed.'}},
   ]},
   {toolType:'potion-revive',choices:[potionChoice,{effect:'revive',name:{zh:'活力碎片',en:'Revive'},description:{zh:'在你的出牌阶段，令一名未退场训练家的已失去战斗能力的宝可梦恢复战斗能力，体力回复至2点。',en:'During Play, restore a defeated Pokémon of a trainer still in the battle to fighting condition at 2 HP.'}}]},
   {toolType:'rare-candy-nugget',choices:[
@@ -1296,11 +1296,11 @@ const reviewedEvents={
   ...hoennEvents,
   'rival-challenge':{targeting:'single',name:{zh:'劲敌的挑战',en:'Rival’s Challenge'},description:{zh:'选择另一名训练家，从目标开始轮流打出「接招吧！」。最后打出的一方由出战宝可梦对另一方造成2点基础伤害。若目标一开始就放弃，则由发起者的出战宝可梦造成这次伤害。',en:'Choose another trainer and alternate playing Take this!, starting with the target. The last player’s active Pokémon deals 2 base damage to the other active Pokémon. If the target passes immediately, the challenger’s active Pokémon deals the damage.'}},
   'berry-harvest':{name:{zh:'树果大丰收',en:'Berry Harvest'},description:{zh:'亮出与目标数相同的牌。从你开始，各训练家依次获得一张尚未被选走的牌。',en:'Reveal one card per target. Starting with you, each trainer chooses and gains one of the remaining cards.'}},
-  'farfetchd-prank':{targeting:'single',name:{zh:'大葱鸭的恶作剧',en:'Farfetch’d’s Prank'},description:{zh:'弃置另一名训练家的一张手牌，或弃置一只出战宝可梦的持有物或一枚强化指示物。',en:'Discard another trainer’s hand card, or discard an active Pokémon’s held item or one of its reinforcement markers.'}},
+  'farfetchd-prank':{targeting:'single',name:{zh:'大葱鸭的恶作剧',en:'Farfetch’d’s Prank'},description:{zh:'三选一。选择另一名训练家的一张背面手牌并弃置，或弃置一只出战的持有物，或移除一只出战的一枚强化指示物。',en:'Choose one effect. Discard one face-down hand card from another trainer, discard an active Pokémon’s held item, or remove one reinforcement marker from an active Pokémon.'}},
   'moltres-trial':{name:{zh:'火焰鸟的试炼',en:"Moltres’s Trial"},description:{zh:'从下一位训练家起依次结算其他训练家的出战宝可梦；打出一张接招吧！，否则受到火焰鸟造成的2点伤害。',en:'Resolve other active Pokémon, starting with the next trainer. Play one actual command card response or receive 2 damage from Moltres.'}},
   'zapdos-punishment':{name:{zh:'闪电鸟的惩戒',en:"Zapdos’s Punishment"},description:{zh:'从下一位训练家开始，依次结算所有出战宝可梦（你最后）。目标训练家判定，雷雨时受到闪电鸟造成的等同于目标等级的伤害。',en:'Starting with the next trainer and ending with you, every active Pokémon’s trainer judges. Thunderstorm causes damage from Zapdos equal to that target’s level.'}},
   'jigglypuff-performance':{targeting:'single',name:{zh:'胖丁的表演',en:"Jigglypuff’s Performance"},description:{zh:'选择一只出战宝可梦；其训练家进行判定，结果不为雷雨时，目标陷入睡眠。',en:'Choose one active Pokémon. Its trainer judges; any result other than thunderstorm puts the target to Sleep.'}},
-  'mr-mime-trick':{targeting:'single',name:{zh:'魔墙人偶的戏法',en:"Mr. Mime’s Trick"},description:{zh:'选择距离范围内的其他出战宝可梦，获得其训练家的一张手牌或其携带的持有物。',en:'Choose another active Pokémon within range and take one card from its trainer’s hand or its held item.'}},
+  'mr-mime-trick':{targeting:'single',name:{zh:'魔墙人偶的戏法',en:"Mr. Mime’s Trick"},description:{zh:'选择距离范围内的一只其他出战宝可梦。从其训练家背面的手牌中选一张，或取走该宝可梦的持有物。获得的牌加入你的手牌。',en:'Choose another active Pokémon within range. Choose one face-down card from its trainer’s hand, or take the Pokémon’s held item. Put the acquired card in your hand.'}},
   'mewtwo-threat':{name:{zh:'超梦的威压',en:"Mewtwo's Threat"},description:{zh:'从下一位训练家起依次结算所有其他训练家的出战宝可梦；打出一张快躲开！，否则受到超梦造成的2点伤害。',en:'Resolve every other active Pokémon, starting with the next trainer. Play one actual Dodge response or receive 2 damage from Mewtwo.'}},
   'mew-blessing':{name:{zh:'梦幻的祝福',en:"Mew’s Blessing"},description:{zh:'从你开始依次结算出战宝可梦。未满级且受伤可选回复2点体力或升1级，满体力只能升级，Lv.3只能回复。满体力的Lv.3跳过。',en:'Resolve active Pokémon starting with you. An injured Pokémon below Lv. 3 can heal 2 HP or gain one level. A healthy Pokémon can only level up, and an injured Lv. 3 Pokémon must heal. Skip full-HP Lv. 3 Pokémon.'}}
 };

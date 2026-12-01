@@ -103,8 +103,9 @@ test('optional public professions lock with partners without revealing another i
   f.restart();
   assert.equal(f.view(f.watcher).players.find(seat=>seat.id===first.playerId).profession,'oak');
   const book=buildRulebook({trainerProfessions:true});
-  assert.equal(book.sections.find(rule=>rule.id==='professions').steps.length,8);
-  assert.ok(!buildRulebook().sections.some(rule=>rule.id==='professions'));
+  assert.match(book.sections.find(rule=>rule.id==='partners').copy.en,/choose one public profession/);
+  assert.ok(!book.sections.some(rule=>rule.id==='professions'));
+  assert.doesNotMatch(buildRulebook().sections.find(rule=>rule.id==='partners').copy.en,/profession/);
 });
 
 test('Brock’s care follows a successful ordinary switch and heals one HP only once in the End phase',t=>{

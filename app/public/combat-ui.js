@@ -1,7 +1,7 @@
 import { isTeamRole } from './match-mode.js';
 import { trainerProfessions } from './trainer-professions.js';
 import {playCardFace} from './play-card-face.js';
-import {canCoordinateCommand, emergencyRetreat} from './expansion-content.js';
+import {canCoordinateCommand, emergencyRetreat, printedWeatherLabels} from './expansion-content.js';
 
 const words = {
   'team-a':['Team A','A 队'], 'team-b':['Team B','B 队'], 'team-c':['Team C','C 队'],
@@ -64,7 +64,7 @@ export function eventDialog(card,kit) {
   const art=playCardFace(card,language).art[0];
   const dialog=node('section',{class:'arena-prompt arena-event-prompt',tabindex:-1,'aria-labelledby':'event-title'},
     node('h2',{id:'event-title'},art?node('img',{src:`/play-card-art/${art}`,alt:''}):null,kit.localized(event.name)),
-    node('p',{},kit.localized(event.description)),
+    node('p',{class:'card-effect-description'},kit.localized(event.description)),
     node('p',{class:'arena-target-summary'},targetIds.map(id=>initial.players.find(player=>player.id===id)?.nickname).join(' → ')));
   const cancel=node('button',{type:'button',class:'button secondary',id:'cancel-event',onclick:()=>kit.closeArenaPrompt()},say(language,'Cancel','取消'));
   const confirm=node('button',{type:'button',class:'button primary',id:'confirm-event',disabled:kit.busy||!event.canUse||Boolean(initial.pendingVote)||Boolean(initial.pendingBattle),onclick:()=>{
@@ -94,13 +94,14 @@ function targetedEventDialog(card,kit) {
   const art=playCardFace(card,language).art[0];
   const dialog=node('section',{class:'arena-prompt arena-event-prompt',tabindex:-1,'aria-labelledby':'event-title'},
     node('h2',{id:'event-title'},art?node('img',{src:`/play-card-art/${art}`,alt:''}):null,kit.localized(event.name)),
-    node('p',{},kit.localized(event.description)));
+    node('p',{class:'card-effect-description'},kit.localized(event.description)));
   const effects=split?node('select',{id:'event-effect','aria-label':say(language,'Event effect','事件效果'),disabled:kit.busy||Boolean(initial.pendingVote)},node('option',{value:''},say(language,'Choose one effect','请选择一种效果'))):null;
   if(effects){
     for(const choice of event.choices||[])effects.append(node('option',{value:choice.effect,disabled:!enabled(choice)},`${kit.localized(choice.name)}${enabled(choice)?'':say(language,' · unavailable',' · 不可用')}`));
     effects.value=draft.effect;
     dialog.append(node('label',{class:'attack-target',for:'event-effect'},node('strong',{},say(language,'Effect','效果')),effects));
   }
+  const effectDescription=split ? node('p',{class:'muted',hidden:true}) : null;
   const targetHint=node('p',{class:'arena-target-summary','aria-live':'polite'});
   const confirm=node('button',{type:'button',class:'button primary',id:'confirm-event',disabled:true},say(language,'Use event · spend card','使用事件 · 消耗此牌'));
   const update=()=>{
@@ -110,6 +111,11 @@ function targetedEventDialog(card,kit) {
   const populateTargets=()=>{
     const current=kit.getView(),ids=legalTargets(current);
     if(!ids.includes(draft.targetId)||publicFace(current,draft.targetId)!==draft.targetFace){draft.targetId='';draft.targetFace=null;}
+    if (effectDescription) {
+      const description=descriptor(current)?.choices?.find(choice=>choice.effect===draft.effect)?.description;
+      effectDescription.hidden=!description;
+      effectDescription.textContent=description ? kit.localized(description) : '';
+    }
     const player=current.players.find(player=>player.id===draft.targetId);
     targetHint.textContent=player ? player.nickname : targetIsTrainer()
       ? say(language,'Choose a highlighted trainer.','点击战场上高亮的训练家。')
@@ -127,9 +133,9 @@ function targetedEventDialog(card,kit) {
   });
   const cancel=node('button',{type:'button',class:'button secondary',id:'cancel-event',onclick:()=>kit.closeArenaPrompt()},say(language,'Cancel','取消'));
   const help={
-    'mr-mime-trick':say(language,'Take the selected card into your hand. A taken held item is not equipped automatically.','所获得的牌加入你的手牌，获得的持有物不会自动携带。'),
     'jigglypuff-performance':say(language,'The target trainer judges. This event does not ask for a Dodge response.','目标训练家进行判定，此事件不要求躲闪响应。')
   }[eventType];
+  if (effectDescription) dialog.append(effectDescription);
   dialog.append(targetHint,
     ...(help?[node('p',{class:'muted'},help)]:[]),
     node('p',{class:'muted'},say(language,'Confirming consumes this one physical event card.','确认后消耗这一张实体事件牌。')),node('div',{class:'action-row'},cancel,confirm));
@@ -572,7 +578,7 @@ export function giftCardsDialog(kit) {
   update();
 }
 
-export const weatherLabel=(value,language)=>({'intense-sun':say(language,'Intense sun','烈日'),clear:say(language,'Clear','晴朗'),rain:say(language,'Heavy rain','暴雨'),thunderstorm:say(language,'Thunderstorm','雷雨')}[value]||'');
+export const weatherLabel=(value,language)=>printedWeatherLabels[value]?.[language==='zh'?'zh':'en'] || '';
 let deckOrderDraft={id:null,order:[]};
 let exileDraft={id:null,indices:[]};
 let distributionDraft={id:null,recipients:{}};
