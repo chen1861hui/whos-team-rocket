@@ -1719,7 +1719,8 @@ function renderBattleRoom() {
   const rail=el('aside',{class:'match-rail match-progress'},
     el('div',{class:`turn-console ${canRespond?'response-console':myTurn()?'active-console':''}`},
       theme==='water'?el('span',{class:'coastal-round'},`${t('round')} ${view.turn?.number ?? '—'}`):null,
-      el('h2',{role:'status'},headline),phaseStrip()),scenarioObjective(),radioScoreboard(),viridianStatus());
+      el('h2',{role:'status'},headline),el('div',{class:'arena-judgment-slot'}),phaseStrip()),
+    scenarioObjective(),radioScoreboard(),viridianStatus());
   stage.append(ribbon,rail);
   if (theme==='water') stage.append(el('div',{class:'coastal-cue',hidden:true,'aria-hidden':'true','data-resting-cue':pending?headline:''}));
   main.append(stage);
@@ -2125,27 +2126,30 @@ function motionAllowed() {
 }
 const judgmentIcons = {'intense-sun':'☀',clear:'☀',rain:'☂',thunderstorm:'ϟ'};
 function renderArenaJudgment(stage) {
-  if (!stage) return;
-  const pending = view?.pendingBattle?.judgmentCard;
-  const card = pending || arenaJudgment?.card;
-  stage.querySelector('.arena-judgment-reveal')?.remove();
-  if (!judgmentIcons[card?.weather]) return;
+  const slot = stage?.querySelector('.arena-judgment-slot');
+  if (!slot) return;
+  const card = view?.pendingBattle?.judgmentCard || arenaJudgment?.card;
+  if (!judgmentIcons[card?.weather]) {
+    slot.replaceChildren();
+    return;
+  }
   const art = playCardFace(card,language).art;
   const face = el('div',{class:'arena-judgment-flipper'},
     el('div',{class:'arena-judgment-back','aria-hidden':'true'},'◉'),
     el('div',{class:'arena-judgment-front','data-result':card.weather},
-      el('small',{},t('judgmentFace')),
       el('div',{class:'arena-judgment-art','aria-hidden':'true'},art.length ?
         art.map(file=>el('img',{src:`/play-card-art/${file}`,alt:''})) : '◈'),
-      card.name ? el('strong',{},localized(card.name)) : null,
-      el('span',{class:'arena-judgment-result'},el('span',{'aria-hidden':'true'},judgmentIcons[card.weather]),
-        weatherLabel(card.weather,language))));
+      el('div',{class:'arena-judgment-copy'},
+        el('span',{class:'arena-judgment-result'},
+          el('small',{},t('judgmentFace')),
+          el('strong',{},el('span',{'aria-hidden':'true'},judgmentIcons[card.weather]),' ',weatherLabel(card.weather,language))),
+        card.name ? el('span',{class:'arena-judgment-card-name'},localized(card.name)) : null)));
   const age = arenaJudgment ? performance.now()-arenaJudgment.started : Infinity;
   if (age<480 && motionAllowed()) {
     face.dataset.flip = 'true';
     face.style.setProperty('--judgment-delay',`-${age}ms`);
   }
-  stage.append(el('div',{class:'arena-judgment-reveal',role:'status','aria-atomic':'true'},face));
+  slot.replaceChildren(el('div',{class:'arena-judgment-reveal',role:'status','aria-atomic':'true'},face));
 }
 function advanceArenaJudgment() {
   const card = arenaJudgmentQueue.shift();
