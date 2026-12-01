@@ -81,6 +81,7 @@ const strings = {
   autoDraw:['Auto draw','自动摸牌'],
   autoJudgment:['Auto reveal judgments','自动翻开判定牌'],
   weatherLab:['Weather Institute','丰缘天气研究所'], labForecast:['Round forecast','本轮预报'],
+  printedWeather:['Printed weather','牌面天气'], fieldWeather:['Field weather','场上天气'],
   automationHelp:['Auto draw handles ordinary turn draws and waits when a draw ability is available. Auto reveal flips the judgment card immediately. Abilities that can replace a judgment still get a response.','自动摸牌处理回合摸牌，有可用的摸牌特性时等待选择。自动判定会立即翻开判定牌，能替换判定的特性仍可响应。'],
   combatPick:['Draw five Pokémon, then choose your active and reserve partners. The Gym Leader starts active at Lv.2; other trainers and all reserves at Lv.1.','摸取五张宝可梦后，选择出场与备战搭档。馆主出场为2级，其他训练家及所有备战为1级。'],
   combatPickTitle:['Five Pokémon. Choose two.','五个候选，选择两只。'],
@@ -1693,8 +1694,8 @@ function renderBattleRoom() {
   const menu=el('details',{id:'match-menu',class:'battle-menu'},el('summary',{},t('arenaMenu')),el('div',{class:'battle-menu-body'},!view.self.spectator?trainerTray():null,crewPanel(),logPanel(),recoveryPanel(),isOwner()?controlPanel():null));
   const field = view.fieldWeather;
   const lab = view.scenario?.weatherLab;
-  const weatherBadge = field ? el('span', { class:'field-weather', 'data-field-weather':field.kind, role:'status' },
-    localized(fieldWeathers[field.kind].name), ' · ',
+  const weatherBadge = field ? el('span', { class:'field-weather', 'data-field-weather':field.kind, role:'status', title:t('fieldWeather') },
+    t('fieldWeather'), ' · ', localized(fieldWeathers[field.kind].name), ' · ',
     field.source==='weather-lab' ? t('labForecast') : battleText([`${field.turnsRemaining} turns left`,`剩 ${field.turnsRemaining} 回合`]))
     : lab ? el('span',{class:'field-weather',role:'status'},t('weatherLab'), ' · ', battleText([`Round ${lab.round}`,`第 ${lab.round} 轮`])) : null;
   const ribbon=el('header',{class:'match-ribbon'},
@@ -1897,7 +1898,8 @@ function moveCostText(move) {
   if(move.condition?.kind==='command')return t('commandCost');
   if (move.condition?.kind === 'weather-card' && move.condition.weatherIconsInCondition?.length) {
     const allowed = move.condition.weatherIconsInCondition.map(weather => weatherLabel(weather, language)).join(' / ');
-    return language === 'zh' ? `弃置 1 张对应天气的手牌（${allowed}）` : `Discard 1 hand card with matching weather (${allowed})`;
+    const cost = language==='zh' ? `弃置 1 张对应牌面天气的手牌（${allowed}）` : `Discard one hand card with matching printed weather (${allowed})`;
+    return move.effectKind==='hoenn-weather-ball' ? `${battleText(['Normal conditions','常态费用'])} · ${cost}` : cost;
   }
   return language==='zh'?'招式条件待复核':'Move condition pending review';
 }
@@ -2022,16 +2024,17 @@ function openHandCardDialog(dialog,card) {
   const equipment = battle?.equipItems.find(item=>item.itemType===card.itemType);
   const effect = event?.description ?? equipment?.description;
   const close = button('close',()=>dialog.close(),'button secondary small',false,{id:'close-info-dialog'});
-  const summary = [face.category,card.weather && weatherLabel(card.weather,language)].filter(Boolean).join(' · ');
+  const summary = [face.category,card.weather && `${t('printedWeather')} ${weatherLabel(card.weather,language)}`].filter(Boolean).join(' · ');
   dialog.className = 'info-dialog hand-card-dialog';
   dialog.setAttribute('aria-labelledby','info-dialog-title');
   dialog.replaceChildren(
     el('div',{class:'dialog-heading'},el('h2',{id:'info-dialog-title'},localized(card.name)),close),
     summary ? el('p',{class:'hand-card-context'},summary) : null,
-    tool?.choices.length
-      ? el('div',{class:'hand-card-rules'},tool.choices.map(choice=>el('section',{},
-        el('h3',{},localized(choice.name)),el('p',{},localized(choice.description)))))
-      : el('div',{class:'hand-card-rules'},el('p',{},effect ? localized(effect) : face.brief)));
+    el('div',{class:'hand-card-rules'},
+      face.usage ? el('p',{class:'hand-card-usage'},face.usage) : null,
+      tool?.choices.length ? tool.choices.map(choice=>el('section',{},
+        el('h3',{},localized(choice.name)),el('p',{},localized(choice.description))))
+        : el('p',{},effect ? localized(effect) : face.detail)));
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
   close.focus({preventScroll:true});

@@ -1,5 +1,5 @@
 import { trainerProfessionIds, trainerProfessions } from './trainer-professions.js';
-import { expansionCards, hasPack, HOENN_PACK, MIXED_PACK, TOUR_PACK, hoennName, mixedName, tourName } from './expansion-content.js';
+import { expansionCards, hasPack, HOENN_PACK, MIXED_PACK, TOUR_PACK, hoennName, mixedName, tourName, fieldWeathers, weatherBallFieldRules, sandDamageRule } from './expansion-content.js';
 import {
   IDENTITY_CAPACITY, RADIO_GOAL, RADIO_TOWER, LAKE_RAGE, SILPH_CONTROL, isLakeRaid, isSilphControl, ROOM_CAPACITY, VIRIDIAN_GYM, VIRIDIAN_MAX, viridianMinimum,
   VIRIDIAN_REVEAL_ROUND, INFILTRATOR_ROUND,
@@ -72,6 +72,41 @@ const infiltratorVictory = [
     'Win when the true Gym Leader is eliminated and neither of the other victory conditions for their defeat is met.',
     '真馆主退场，若独立潜伏者与火箭队均未达成各自的胜利条件，则挑战者获胜。')],
 ];
+
+const printedWeather = {
+  id:'printed-weather',title:text('Printed weather','牌面天气'),
+  copy:text(
+    'Intense sun, clear, heavy rain and thunderstorm are labels printed on cards. The label stays the same when field weather changes.',
+    '烈日、晴朗、暴雨、雷雨是卡牌自带的标记。场上天气改变时，手牌和判定牌的天气标记保持原样。'),
+  steps:[
+    [text('Move costs','招式费用'),text(
+      'If a move lists weather as its cost, discard any one hand card with an allowed label. Actions and responses that ask for a specific card kind also require that kind. Sunny means intense sun or clear when a rule groups them together.',
+      '招式要求某种天气手牌时，弃置一张带有相符标记的手牌，牌的种类不限。规则若另有指定牌种，也要满足牌种。说明把两种晴天合称「晴天」时，指烈日或晴朗。')],
+    [text('Judgment','判定'),text(
+      'Reveal the top card of the deck and read its printed weather, including any replacement made before the judgment resolves. Each effect specifies what happens for its possible results.',
+      '翻开牌堆顶进行判定。若有改判，按最后一张判定牌的天气结算。效果会写明各天气对应的结果。')],
+  ],
+};
+const fieldWeather = {
+  id:'field-weather',title:text('Field weather','场上天气'),
+  copy:text(
+    'A weather event sets one shared field condition for one round. An effective matching rock on the user’s active when the event resolves extends it to two. A new weather event replaces the previous event weather. Ordinary move damage follows the move’s own rules.',
+    '打出天气事件会设置全场天气，通常持续一轮。结算时，使用者的出战若有效携带对应天气岩石，则持续两轮。新的天气事件会覆盖前一个。普通招式仍按自身规则结算。'),
+  steps:[
+    [text('Forecast and Weather Ball','阴晴不定与气象球'),text(
+      'With Forecast active, Castform changes form in sun, rain and hail. It stays in its Normal Form in sand. Weather Ball normally deals 1 base damage and accepts any printed weather. With Forecast active and field weather in play, its base damage is 2.',
+      '阴晴不定生效时，飘浮泡泡随大晴天、降雨、冰雹换形，沙暴中保持普通形态。常态气象球可弃任意一张有天气标记的手牌，基础伤害为 1 点。阴晴不定生效且场上有天气时，基础伤害为 2 点。')],
+    ...Object.entries(fieldWeathers).map(([kind,weather])=>[
+      weather.name, kind==='sand' ? text(
+        `${weatherBallFieldRules[kind].en} ${sandDamageRule.en}`,
+        `${weatherBallFieldRules[kind].zh}${sandDamageRule.zh}`,
+      ) : weatherBallFieldRules[kind],
+    ]),
+    [text('Weather Observation','气象观测'),text(
+      'Once during your Play phase, after using a damaging move matching the current field weather and paying with one of its printed weather labels, you may put one hand card on the bottom of the deck and draw one. The attack may be dodged. In sand, eligible Rock or Ground moves count.',
+      '自己的出牌阶段，用与当前场上天气相配的属性招式造成或尝试造成伤害，且支付的牌面天气符合上列条件后，可以把 1 张手牌放到牌堆底，再摸 1 张。每回合一次。沙暴对应符合条件的岩石和地面属性招式。')],
+  ],
+};
 
 const forecast = {
   id:'weather',title:text('Weather Institute','丰缘天气研究所'),
@@ -174,6 +209,8 @@ export function buildRulebook(settings = {}, context = {}) {
       '守到行动顺序下一次回到或经过发起争夺的座位。其他队成功争夺会更换占领队伍及发起席。占领方全队退场则失去占领。')],
   ]});
   if (radio) sections.push(radioRules);
+  sections.push(printedWeather);
+  if (hasPack(pack,HOENN_PACK)) sections.push(fieldWeather);
   if (settings.weatherLab && hasPack(pack,HOENN_PACK)) sections.push(forecast);
   if (hasPack(pack,HOENN_PACK)) sections.push({
     id:'nincada-evolution',title:text('Nincada evolution and abilities','土居忍士的进化与特性'),copy:text(
