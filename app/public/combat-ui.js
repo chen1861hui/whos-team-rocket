@@ -276,12 +276,19 @@ export function attackDialog(card, kit, moveIndex=0, quickDecisionId=null) {
   const targetSummary = node('span',{class:'arena-target-summary','aria-live':'polite'});
   const targetList = node('div',{class:'arena-move-targets',role:'group','aria-label':say(language,'Legal move targets','合法招式目标')});
   const targetButtons = new Map();
-  for (const id of legal.legalTargetIds) {
+  const lakeBossId = initial.scenario?.lake?.bossId;
+  const attackReachesBoss = !quick && legal.move.printedValue>0 && lakeBossId!==selfId && legal.legalTargetIds.includes(lakeBossId);
+  const targetIds = attackReachesBoss ? [lakeBossId,...legal.legalTargetIds.filter(id=>id!==lakeBossId)] : legal.legalTargetIds;
+  for (const id of targetIds) {
     const player = initial.players.find(seat=>seat.id===id);
     if (!player) continue;
     const active = player.active;
     const warnings = moveTargetWarnings(legal.move,active,language);
-    const label = active
+    const bossTarget = attackReachesBoss && id===lakeBossId;
+    if (bossTarget) warnings.unshift(say(language,'Ignores distance','无视距离'));
+    const label = bossTarget && active
+      ? `${say(language,'Red Gyarados','红色暴鲤龙')} · ${active.hp} HP`
+      : active
       ? `${player.nickname} · ${kit.partnerName(active.catalogueId,active.level)} · ${active.hp} HP`
       : player.nickname;
     const target = node('button',{type:'button',class:'button secondary arena-move-target',

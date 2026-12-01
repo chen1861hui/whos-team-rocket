@@ -3,8 +3,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { aiActions } from '../server/ai-players.js';
 import { RoomStore } from '../server/store.js';
-import { evaluateVictory, maxHp } from '../server/battle-rules.js';
+import { eligibleTargetIds, evaluateVictory, maxHp } from '../server/battle-rules.js';
 import { playBattleMove, respondBattle } from '../server/combat.js';
 import { buildRulebook } from '../public/rulebook.js';
 
@@ -77,10 +78,14 @@ test('Lake of Rage preselects a separate boss, makes it attackable at range, and
   assert.equal(f.boss().reserve,null);
   assert.equal(f.boss().active.level,2);
   assert.equal(f.view(f.observer).players.find(seat=>seat.id===id).active.raidColor,'red');
-  // The second acting trainer is not adjacent to the boss.
-  f.end();
+  for (let index=0;index<3;index++) f.end();
   let who=f.turn();
+  const seats=f.room().players;
+  assert.ok(!eligibleTargetIds(seats,who.playerId,{distance:2}).includes(id));
   assert.ok(f.view(who).self.battle.moves[0].legalTargetIds.includes(id));
+  const farAlly=seats.find(player=>player.role==='team-a' && !eligibleTargetIds(seats,who.playerId).includes(player.id));
+  assert.ok(farAlly);
+  assert.ok(!f.view(who).self.battle.moves[0].legalTargetIds.includes(farAlly.id));
   const [first,second]=f.pay(who,'lake-shutoff',{cancel:true});
   assert.equal(f.room().scenario.lake.transmitter,true);
   assert.ok(f.player(who).hand.some(card=>card.id===first.id));
@@ -111,6 +116,30 @@ test('Lake of Rage preselects a separate boss, makes it attackable at range, and
   assert.equal(f.view().result.reason,'boss-defeated');
   assert.equal(f.view().result.winnerIds.length,6);
   assert.ok(f.act(f.host,'returnToLobby').players.every(seat=>!seat.raidBoss));
+});
+
+test('Lake of Rage boss AI can attack a challenger three seats away in both phases',t=>{
+  for (const phase of [1,2]) {
+    const f=table(t,'lake-rage',6);
+    f.play();
+    for (let index=0;index<6;index++) f.end();
+    const room=f.room(), boss=f.boss();
+    const target=room.players.filter(player=>player.role==='team-a')[3];
+    assert.equal(room.turn.playerId,boss.id);
+    assert.ok(!eligibleTargetIds(room.players,boss.id,{distance:2}).includes(target.id));
+    room.scenario.lake.phase=phase;
+    boss.active.level=phase+1;
+    for (const challenger of room.players.filter(player=>player.role==='team-a')) {
+      challenger.active.hpBonus=6;
+      challenger.active.damage=challenger===target ? maxHp(challenger.active,catalogue)-1 : 0;
+    }
+    boss.hand=[f.take(card=>card.kind==='command' && card.weather==='clear')];
+    const action=aiActions(room,boss,catalogue).find(choice=>choice.type==='attack');
+    assert.deepEqual(action?.targetIds,[target.id]);
+    playBattleMove(room,boss,action,f.ctx());
+    assert.deepEqual(room.resolution.targetIds,[target.id]);
+    assert.equal(room.resolution.moveName.en,phase===1?'Waterfall':'Hyper Beam');
+  }
 });
 
 test('the lake transmitter increases the boss’s opening damage and the cooperative side can lose',t=>{
