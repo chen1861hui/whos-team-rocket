@@ -47,7 +47,7 @@ function roomReflections(fixtures) {
   return environment;
 }
 
-export function createSilphTerrain(scene) {
+export function createSilphTerrain(scene,loader) {
   const ceilingFixtures = [];
   for (const side of [-1,1]) {
     for (const [x,z,length] of [[3.36,7.58,2.01],[4.11,2,2.69],[5.17,-5.59,3.02],[2.89,14,1.89]]) {
@@ -551,11 +551,56 @@ export function createSilphTerrain(scene) {
   ]) cylinder(top,bottom,h,6,surface,0,y,0).rotation.y = Math.PI/6;
   cylinder(.72,1.05,.208,12,recess,0,.675,0);
   const ballY = 1.44, radius = .694;
-  mesh(new THREE.SphereGeometry(radius,40,20,0,Math.PI*2,0,Math.PI/2),violet,0,ballY,0,scene,true);
-  mesh(new THREE.SphereGeometry(radius,40,20,0,Math.PI*2,Math.PI/2,Math.PI/2),shell,0,ballY,0,scene,true);
-  cylinder(.698,.698,.085,40,velvet,0,ballY,0);
-  cylinder(.199,.199,.08,26,velvet,0,ballY,.674).rotation.x = Math.PI/2;
-  cylinder(.145,.145,.065,26,shell,0,ballY,.717).rotation.x = Math.PI/2;
+  const ballBounds = new THREE.Box3(new THREE.Vector3(-radius,.74,-radius),new THREE.Vector3(radius,ballY+radius,.78));
+  const fallbackBall = new THREE.Group();
+  scene.add(fallbackBall);
+  mesh(new THREE.SphereGeometry(radius,40,20,0,Math.PI*2,0,Math.PI/2),violet,0,ballY,0,fallbackBall,true);
+  mesh(new THREE.SphereGeometry(radius,40,20,0,Math.PI*2,Math.PI/2,Math.PI/2),shell,0,ballY,0,fallbackBall,true);
+  cylinder(.698,.698,.085,40,velvet,0,ballY,0,fallbackBall);
+  cylinder(.199,.199,.08,26,velvet,0,ballY,.674,fallbackBall).rotation.x = Math.PI/2;
+  cylinder(.145,.145,.065,26,shell,0,ballY,.717,fallbackBall).rotation.x = Math.PI/2;
+
+  let disposed = false;
+  let disposeBallTextures;
+  loader.loadAsync('/silph-master-ball.glb').then(({scene:model})=>{
+    const geometries = new Set(), materials = new Set(), maps = new Set();
+    model.traverse(part=>{
+      if (!part.isMesh) return;
+      part.castShadow = part.receiveShadow = true;
+      geometries.add(part.geometry);
+      for (const surface of [part.material].flat()) materials.add(surface);
+    });
+    for (const surface of materials) {
+      for (const property of Object.values(surface)) if (property?.isTexture) maps.add(property);
+    }
+    const releaseMaps = ()=>{
+      for (const map of maps) {
+        map.dispose();
+        map.source.data?.close?.();
+      }
+    };
+    const bounds = new THREE.Box3().setFromObject(model,true);
+    const size = bounds.getSize(new THREE.Vector3());
+    if (disposed || !size.y) {
+      releaseMaps();
+      geometries.forEach(geometry=>geometry.dispose());
+      materials.forEach(surface=>surface.dispose());
+      return;
+    }
+    disposeBallTextures = releaseMaps;
+    for (const surface of materials) {
+      surface.envMap = environment;
+      surface.envMapIntensity = .78;
+    }
+    const scale = radius*2/size.y;
+    model.scale.setScalar(scale);
+    model.position.set(0,ballY,0).addScaledVector(bounds.getCenter(new THREE.Vector3()),-scale);
+    scene.add(model);
+    ballBounds.setFromObject(model,true);
+    fallbackBall.visible = false;
+  }).catch(error=>{
+    if (!disposed) console.warn('Silph Master Ball model could not load',error);
+  });
   for (const x of [-3.57,3.57]) {
     box(2.50,.014,.13,dark,x,floorHeight+.016,0);
     box(2.35,.018,.05,controlLight,x,floorHeight+.027,0);
@@ -575,7 +620,7 @@ export function createSilphTerrain(scene) {
   return {
     floorY:floorHeight,
     objectiveBounds:[
-      new THREE.Box3(new THREE.Vector3(-radius,.74,-radius),new THREE.Vector3(radius,ballY+radius,.78)),
+      ballBounds,
       new THREE.Box3(new THREE.Vector3(-2.36,.2,-2.08),new THREE.Vector3(2.36,.79,2.08)),
     ],
     createPokemonShadow(group) {
@@ -617,6 +662,10 @@ export function createSilphTerrain(scene) {
       roof.visible = mode!=='wide' && camera.position.y<ceilingHeight-.14 && gallery.visible &&
         Math.abs(camera.position.x)<17.4;
     },
-    dispose() { for (const map of textures) map.dispose(); },
+    dispose() {
+      disposed = true;
+      disposeBallTextures?.();
+      for (const map of textures) map.dispose();
+    },
   };
 }

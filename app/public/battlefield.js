@@ -1108,7 +1108,7 @@ export function createBattlefield() {
       });
       objectiveTerrain=lakeTerrain.setObjective;
     } else if (silph) {
-      silphTerrain = createSilphTerrain(scene);
+      silphTerrain = createSilphTerrain(scene,loader);
       objectiveTerrain = silphTerrain.setObjective;
     } else if (themed) {
       const terrainScene = scene;
