@@ -48,6 +48,7 @@ const staticFiles = new Map([
   ['/lake-forest-panorama.webp', ['lake-forest-panorama.webp', 'image/webp']],
   ['/radio-city.webp', ['radio-city.webp', 'image/webp']],
   ['/radio-floor.webp', ['radio-floor.webp', 'image/webp']],
+  ['/silph-master-ball.glb', ['silph-master-ball.glb', 'model/gltf-binary']],
   ['/grass-bark.webp', ['grass-bark.webp', 'image/webp']],
   ['/coastal-panorama.webp', ['coastal-panorama.webp', 'image/webp']],
   ['/coastal-horizon.webp', ['coastal-horizon.webp', 'image/webp']],
